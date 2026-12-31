@@ -4,15 +4,29 @@ Guia de desarrollo y skills para D4G (dont4get-personal).
 
 ## Proyecto
 
-D4G es una app Android personal (Flutter + Kotlin) que rechaza llamadas entrantes segun reglas de numero exacto, prefijo o patron con comodines. Package id `fyi.dont4get`, dominio `dont4get.fyi`. La UI esta en Flutter y la pieza nativa en Kotlin (`CallScreeningService`, `RoleManager` y un `MethodChannel`).
+D4G es una app Android personal (Flutter + Kotlin) de uso diario: finanzas, pagos del mes, tareas, timer y cronometro, y bloqueo de llamadas. Package id `fyi.dont4get`, dominio `dont4get.fyi`. Los datos se guardan localmente en el telefono.
 
-- `lib/main.dart`: shell con `NavigationDrawer` (Inicio, Llamadas, Ajustes), pantalla de bloqueo, reglas y diagnosticos.
-- `lib/call_blocking.dart`: wrapper del `MethodChannel` `dontforget/call_blocking`.
-- `lib/block_rule.dart` y `lib/call_diagnostics.dart`: modelos Dart.
-- `android/app/src/main/kotlin/fyi/dont4get/CallRules.kt`: normalizacion y matching (exacto, prefijo, comodin `*` y `?`).
-- `CallBlockerService.kt`: servicio de filtrado; `RuleStore.kt`: reglas en SharedPreferences; `CallLogStore.kt`: ultima llamada analizada; `MainActivity.kt`: canal nativo y rol de Android.
-- `lib/data/services/app_database.dart`: base SQLite local `d4g.db` con `sqflite`; `lib/data/repositories/todo_repository.dart`: CRUD de tareas; `lib/domain/models/todo_item.dart`: modelo `TodoItem`.
-- `lib/ui/features/todo/`: `TodoViewModel` (`ChangeNotifier`) y `TodoPage` para la seccion TODO del sidebar; `lib/ui/core/widgets/bottom_padding.dart`: padding inferior reutilizable.
+- `lib/main.dart` y `lib/app_services.dart`: arranque y dependencias. Los tests reemplazan piezas de `AppServices`.
+- `lib/ui/features/shell/`: sidebar, cambio de tema y navegacion. Para sumar una seccion se agrega un valor a `Section` y su pagina en `AppShell`.
+- `lib/ui/features/<seccion>/`: cada seccion con su pagina y su view model (`ChangeNotifier`).
+- `lib/ui/core/`: tema (`app_theme.dart`), formatos de dinero y fechas, y widgets compartidos (`MoneyField`, `DateField`, `ReceiptField`, `MonthBar`, `Notice`, `FormActionBar`).
+- `lib/data/services/app_database.dart`: SQLite `d4g.db`. Todo cambio de esquema sube `databaseVersion` y agrega su paso en `_onUpgrade`, sin perder datos.
+- `lib/data/repositories/`: tareas, pagos del mes, movimientos y ajustes.
+- `android/app/src/main/kotlin/fyi/dont4get/`: `CallRules.kt`, `CallBlockerService.kt`, `RuleStore.kt` y `CallLogStore.kt` (llamadas); `ClockState.kt`, `ClockStore.kt`, `ClockService.kt`, `ClockAlarmReceiver.kt` y `ClockBubble.kt` (tiempo, alarma y burbuja); `ReceiptFiles.kt` (comprobantes); `MainActivity.kt` (canales).
+
+## Reglas de negocio
+
+- El saldo es global: todos los ingresos menos todos los gastos y los pagos del mes marcados como pagados.
+- Un pago del mes vence el dia 1 del mes siguiente y esta atrasado desde el dia 2. Los meses anteriores a la instalacion no cuentan como atraso.
+- El dinero son pesos chilenos enteros y se muestra como `$45 000` con `formatClp`.
+- Los dias se guardan como texto `yyyy-MM-dd`.
+- Android no entrega al filtro las llamadas de contactos ni las de numero oculto.
+
+## Diseno
+
+- Un solo acento, verde petroleo. Rojo para atrasos y errores, ambar para pendientes. Sin degradados ni sombras.
+- Listas con divisores en vez de tarjetas. Un numero grande por pantalla como protagonista.
+- IBM Plex Sans, con cifras tabulares en montos y tiempos. Los colores salen siempre del tema, nunca escritos en una pantalla.
 
 ## Entorno (Ubuntu 24)
 
@@ -63,7 +77,7 @@ Estan en `.agents/skills/` (copia local versionada en git) y fijadas en `skills-
 
 ## Cuando usar cada una
 
-- Cambios de UI en `lib/main.dart`: leer `flutter-ui-essentials` antes y cerrar con `flutter-improve-design` si se busca pulir diseno.
+- Cambios de UI en `lib/ui/`: leer `flutter-ui-essentials` antes y cerrar con `flutter-improve-design` si se busca pulir diseno.
 - Nuevos widgets o flujos: `flutter-add-widget-test`; flujos completos: `flutter-add-integration-test`.
 - Cambios en `CallRules`, `RuleStore` o modelos Dart: `dart-add-unit-test` y `dart-run-static-analysis`.
 - Pantallas grandes, sidebar o tablets: `flutter-build-responsive-layout`; errores de layout: `flutter-fix-layout-issues`.
@@ -72,7 +86,7 @@ Estan en `.agents/skills/` (copia local versionada en git) y fijadas en `skills-
 
 ## Releases
 
-Los releases se generan con tags `vX.Y.Z` y el workflow `.github/workflows/release.yml`. Antes de crear el tag hay que actualizar la version base en `pubspec.yaml` para que coincida (por ejemplo `version: 1.2.0+4`), hacer commit y subir el cambio.
+Los releases se generan con tags `vX.Y.Z` y el workflow `.github/workflows/release.yml`. Antes de crear el tag hay que actualizar la version base en `pubspec.yaml` (por ejemplo `version: 1.2.0+4`) y `SettingsPage.version` para que coincidan, hacer commit y subir el cambio.
 
 ```bash
 git tag v1.2.0
