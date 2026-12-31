@@ -60,14 +60,6 @@ class ClockViewModel extends ChangeNotifier {
     }
   }
 
-  Future<bool> takeOpenRequest() async {
-    try {
-      return await _service.takeOpenRequest();
-    } catch (_) {
-      return false;
-    }
-  }
-
   Future<void> _askNotifications() async {
     try {
       await _service.requestNotifications();

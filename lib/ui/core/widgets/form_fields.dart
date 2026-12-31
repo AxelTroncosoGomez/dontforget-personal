@@ -45,9 +45,13 @@ class DateField extends StatelessWidget {
     required this.label,
     required this.value,
     required this.onChanged,
+    this.future = false,
   });
 
   final String label;
+
+  /// Picks from today on, instead of up to today.
+  final bool future;
   final DateTime value;
   final ValueChanged<DateTime> onChanged;
 
@@ -57,8 +61,10 @@ class DateField extends StatelessWidget {
     final picked = await showDatePicker(
       context: context,
       initialDate: value,
-      firstDate: DateTime(2020),
-      lastDate: value.isAfter(now) ? value : now,
+      firstDate: future ? (value.isBefore(now) ? value : now) : DateTime(2020),
+      lastDate: future
+          ? DateTime(now.year + 20)
+          : (value.isAfter(now) ? value : now),
     );
     if (picked != null) {
       onChanged(picked);
@@ -77,6 +83,52 @@ class DateField extends StatelessWidget {
         ),
         child: Text(
           value.longDate,
+          style: Theme.of(context).textTheme.bodyLarge,
+        ),
+      ),
+    );
+  }
+}
+
+class TimeField extends StatelessWidget {
+  const TimeField({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final String label;
+  final TimeOfDay value;
+  final ValueChanged<TimeOfDay> onChanged;
+
+  Future<void> _pick(BuildContext context) async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: value,
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
+        child: child!,
+      ),
+    );
+    if (picked != null) {
+      onChanged(picked);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: () => _pick(context),
+      child: InputDecorator(
+        decoration: InputDecoration(
+          labelText: label,
+          suffixIcon: const Icon(Icons.schedule, size: 20),
+        ),
+        child: Text(
+          formatTimeOfDay(value),
           style: Theme.of(context).textTheme.bodyLarge,
         ),
       ),

@@ -1,20 +1,24 @@
 import 'package:flutter/foundation.dart';
 
 import '../../../data/repositories/bills_repository.dart';
+import '../../../data/services/notification_service.dart';
 import '../../../domain/models/bill.dart';
 import '../../../domain/models/month.dart';
 
 class BillsViewModel extends ChangeNotifier {
-  BillsViewModel(this._repository, {DateTime Function()? clock})
-    : _clock = clock ?? DateTime.now {
+  BillsViewModel(
+    this._repository,
+    this._notifications, {
+    DateTime Function()? clock,
+  }) : _clock = clock ?? DateTime.now {
     _month = Month.of(today);
   }
 
   final BillsRepository _repository;
+  final NotificationService _notifications;
   final DateTime Function() _clock;
 
   late Month _month;
-  late Month _trackedSince = _month;
   int _request = 0;
 
   List<Bill> bills = const [];
@@ -27,8 +31,7 @@ class BillsViewModel extends ChangeNotifier {
   DateTime get today => _clock();
   Month get month => _month;
 
-  BillStatus statusOf(Bill bill) =>
-      bill.statusOn(today, trackedSince: _trackedSince);
+  BillStatus statusOf(Bill bill) => bill.statusOn(today);
 
   int get paidCount => bills.where((bill) => bill.paid).length;
 
@@ -45,13 +48,11 @@ class BillsViewModel extends ChangeNotifier {
     final request = ++_request;
     try {
       final month = _month;
-      final trackedSince = await _repository.trackedSince();
       final loaded = await _repository.getMonth(month);
       final earlier = await _repository.getUnpaidBefore(Month.of(today));
       if (request != _request) {
         return;
       }
-      _trackedSince = trackedSince;
       bills = loaded;
       earlierUnpaid = earlier;
       hasLoaded = true;
@@ -68,6 +69,28 @@ class BillsViewModel extends ChangeNotifier {
 
   Future<void> save(Bill bill) async {
     await _repository.save(bill);
+    await _refresh();
+  }
+
+  Future<bool> add(String name) async {
+    final added = await _repository.add(name, Month.of(today));
+    await _refresh();
+    return added;
+  }
+
+  Future<bool> rename(Bill bill, String name) async {
+    final renamed = await _repository.rename(bill.id, name);
+    await _refresh();
+    return renamed;
+  }
+
+  Future<void> remove(Bill bill) async {
+    await _repository.remove(bill.id);
+    await _refresh();
+  }
+
+  Future<void> _refresh() async {
+    await _notifications.sync();
     await load();
   }
 }

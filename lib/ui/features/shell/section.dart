@@ -9,6 +9,7 @@ enum Section {
   ),
   bills('Pagos del mes', Icons.receipt_long_outlined, Icons.receipt_long),
   todo('TODO', Icons.checklist_outlined, Icons.checklist),
+  reminders('Recordatorios', Icons.notifications_outlined, Icons.notifications),
   clock('Timer y Cronometro', Icons.timer_outlined, Icons.timer),
   calls('Llamadas', Icons.phone_disabled_outlined, Icons.phone_disabled),
   settings('Ajustes', Icons.settings_outlined, Icons.settings);

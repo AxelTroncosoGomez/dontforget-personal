@@ -10,7 +10,7 @@ class AppDatabase {
       _now = now;
 
   static const databaseName = 'd4g.db';
-  static const databaseVersion = 2;
+  static const databaseVersion = 3;
   static const todosTable = 'todos';
   static const settingsTable = 'settings';
   static const billsTable = 'bills';
@@ -19,6 +19,7 @@ class AppDatabase {
   static const expensesTable = 'expenses';
   static const expenseItemsTable = 'expense_items';
   static const placesTable = 'places';
+  static const remindersTable = 'reminders';
   static const trackedSinceKey = 'bills_tracked_since';
 
   final DatabaseFactory? _factory;
@@ -58,12 +59,51 @@ class AppDatabase {
       )
     ''');
     await _createFinanceTables(db);
+    await _upgradeToVersion3(db);
   }
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
     if (oldVersion < 2) {
       await _createFinanceTables(db);
     }
+    if (oldVersion < 3) {
+      await _upgradeToVersion3(db);
+    }
+  }
+
+  // On the first of a month, last month's bills are still payable.
+  Month get _payableMonth {
+    final now = _now ?? DateTime.now();
+    return Month.of(DateTime(now.year, now.month, now.day - 1));
+  }
+
+  Future<void> _upgradeToVersion3(Database db) async {
+    final batch = db.batch()
+      ..execute("ALTER TABLE $billsTable ADD COLUMN since TEXT")
+      ..execute(
+        'ALTER TABLE $billsTable ADD COLUMN active INTEGER NOT NULL DEFAULT 1',
+      )
+      ..execute(
+        'UPDATE $billsTable SET since = '
+        "(SELECT value FROM $settingsTable WHERE key = '$trackedSinceKey')",
+      )
+      ..execute('ALTER TABLE $expensesTable ADD COLUMN receipt_file TEXT')
+      ..execute('ALTER TABLE $expensesTable ADD COLUMN receipt_name TEXT')
+      ..execute('''
+        CREATE TABLE $remindersTable (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          text TEXT NOT NULL,
+          due TEXT NOT NULL,
+          repeat TEXT NOT NULL,
+          day INTEGER NOT NULL,
+          state TEXT NOT NULL,
+          snoozed_until TEXT
+        )
+      ''');
+    for (final name in ['Youtube', 'Spotify', 'Karate']) {
+      batch.insert(billsTable, {'name': name, 'since': _payableMonth.key});
+    }
+    await batch.commit(noResult: true);
   }
 
   Future<void> _createFinanceTables(Database db) async {
@@ -149,10 +189,10 @@ class AppDatabase {
         batch.insert(placesTable, {'category': category, 'name': name});
       }
     }
-    // On the first of a month, last month's bills are still payable.
-    final now = _now ?? DateTime.now();
-    final since = Month.of(DateTime(now.year, now.month, now.day - 1));
-    batch.insert(settingsTable, {'key': trackedSinceKey, 'value': since.key});
+    batch.insert(settingsTable, {
+      'key': trackedSinceKey,
+      'value': _payableMonth.key,
+    });
     await batch.commit(noResult: true);
   }
 

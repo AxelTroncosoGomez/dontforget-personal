@@ -8,6 +8,10 @@ String formatClp(int amount) {
   return '$sign\$${groupThousands(amount.abs().toString())}';
 }
 
+/// With an explicit sign: +$45 000 or -$5 200.
+String formatSignedClp(int amount) =>
+    amount > 0 ? '+${formatClp(amount)}' : formatClp(amount);
+
 String groupThousands(String digits) {
   final buffer = StringBuffer();
   for (var i = 0; i < digits.length; i++) {

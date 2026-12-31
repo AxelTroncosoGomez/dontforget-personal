@@ -36,7 +36,9 @@ class AppHarness {
   ];
   List<Map<String, Object?>> history = [];
   Map<String, Object?> clock = {'canShowBubble': true};
-  bool openClock = false;
+  String? openRequest;
+  bool notificationsEnabled = true;
+  int syncs = 0;
   final deletedReceipts = <Object?>[];
 
   Future<void> start() async {
@@ -47,6 +49,7 @@ class AppHarness {
     _mock('dontforget/call_blocking', _onCalls);
     _mock('dontforget/clock', _onClock);
     _mock('dontforget/receipts', _onReceipts);
+    _mock('dontforget/notifications', _onNotifications);
     await _clearDatabase();
     await tester.pumpWidget(D4GApp(services: services));
     await tester.pumpAndSettle();
@@ -61,9 +64,15 @@ class AppHarness {
       AppDatabase.incomesTable,
       AppDatabase.expensesTable,
       AppDatabase.expenseItemsTable,
+      AppDatabase.remindersTable,
     ]) {
       await db.delete(table);
     }
+    await db.update(AppDatabase.billsTable, {'active': 1});
+    await db.delete(
+      AppDatabase.settingsTable,
+      where: "key LIKE 'bill_alerts%'",
+    );
   }
 
   Future<void> open(String section) async {
@@ -129,10 +138,6 @@ class AppHarness {
 
   Future<Object?> _onClock(MethodCall call) async {
     switch (call.method) {
-      case 'takeOpenRequest':
-        final requested = openClock;
-        openClock = false;
-        return requested;
       case 'startTimer':
         clock = {
           ...clock,
@@ -156,10 +161,28 @@ class AppHarness {
     return clock;
   }
 
+  Future<Object?> _onNotifications(MethodCall call) async {
+    switch (call.method) {
+      case 'sync':
+        syncs++;
+      case 'areEnabled':
+        return notificationsEnabled;
+      case 'takeOpenRequest':
+        final requested = openRequest;
+        openRequest = null;
+        return requested;
+    }
+    return null;
+  }
+
   Future<Object?> _onReceipts(MethodCall call) async {
     switch (call.method) {
       case 'pick':
         return {'file': 'copy.pdf', 'name': 'liquidacion.pdf'};
+      case 'describe':
+        return {'path': 'unused', 'isPdf': true, 'pages': 2};
+      case 'renderPage':
+        return File('test/support/page.png').readAsBytesSync();
       case 'open':
         return true;
       case 'delete':

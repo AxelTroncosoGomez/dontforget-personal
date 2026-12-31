@@ -1,17 +1,25 @@
 import 'package:flutter/material.dart';
 
+import '../../../data/services/receipt_store.dart';
 import '../../../domain/models/ledger.dart';
 import '../../core/format/money.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/dialogs.dart';
 import '../../core/widgets/form_action_bar.dart';
 import '../../core/widgets/form_fields.dart';
+import '../../core/widgets/receipt_field.dart';
 import 'ledger_view_model.dart';
 
 class ExpenseFormPage extends StatefulWidget {
-  const ExpenseFormPage({super.key, required this.viewModel, this.initial});
+  const ExpenseFormPage({
+    super.key,
+    required this.viewModel,
+    required this.receiptStore,
+    this.initial,
+  });
 
   final LedgerViewModel viewModel;
+  final ReceiptStore receiptStore;
   final Expense? initial;
 
   @override
@@ -52,6 +60,10 @@ class _ExpenseFormPageState extends State<ExpenseFormPage> {
     else
       _ItemRow(),
   ];
+  late final _receipt = ReceiptDraft(
+    widget.receiptStore,
+    widget.initial?.receipt,
+  );
   List<String> _places = const [];
   int _placeFieldVersion = 0;
   String? _placeError;
@@ -71,6 +83,7 @@ class _ExpenseFormPageState extends State<ExpenseFormPage> {
     for (final row in _rows) {
       row.dispose();
     }
+    _receipt.dispose();
     super.dispose();
   }
 
@@ -111,9 +124,11 @@ class _ExpenseFormPageState extends State<ExpenseFormPage> {
       return;
     }
     final category = _category;
-    final name = await showDialog<String>(
-      context: context,
-      builder: (_) => _PlaceDialog(label: category.placeLabel!),
+    final name = await askName(
+      context,
+      title: 'Agregar otro',
+      label: category.placeLabel!,
+      action: 'Agregar',
     );
     if (!mounted) {
       return;
@@ -165,8 +180,10 @@ class _ExpenseFormPageState extends State<ExpenseFormPage> {
             for (final row in filled)
               ExpenseItem(name: row.name.text.trim(), cost: row.amount),
           ],
+          receipt: _receipt.value,
         ),
       );
+      _receipt.markSaved();
       if (mounted) {
         Navigator.pop(context);
       }
@@ -248,6 +265,8 @@ class _ExpenseFormPageState extends State<ExpenseFormPage> {
               value: _date,
               onChanged: (value) => setState(() => _date = value),
             ),
+            const SizedBox(height: 16),
+            ReceiptField(draft: _receipt, label: 'Adjuntar boleta'),
           ],
         ),
       ),
@@ -315,57 +334,6 @@ class _ExpenseFormPageState extends State<ExpenseFormPage> {
               icon: const Icon(Icons.close),
             ),
           ),
-      ],
-    );
-  }
-}
-
-class _PlaceDialog extends StatefulWidget {
-  const _PlaceDialog({required this.label});
-
-  final String label;
-
-  @override
-  State<_PlaceDialog> createState() => _PlaceDialogState();
-}
-
-class _PlaceDialogState extends State<_PlaceDialog> {
-  final _controller = TextEditingController();
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _save() {
-    final name = _controller.text.trim();
-    if (name.isNotEmpty) {
-      Navigator.pop(context, name);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Agregar otro'),
-      content: TextField(
-        controller: _controller,
-        autofocus: true,
-        autocorrect: false,
-        maxLength: 50,
-        keyboardType: TextInputType.text,
-        textCapitalization: TextCapitalization.words,
-        textInputAction: TextInputAction.done,
-        decoration: InputDecoration(labelText: widget.label, counterText: ''),
-        onSubmitted: (_) => _save(),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancelar'),
-        ),
-        FilledButton(onPressed: _save, child: const Text('Agregar')),
       ],
     );
   }

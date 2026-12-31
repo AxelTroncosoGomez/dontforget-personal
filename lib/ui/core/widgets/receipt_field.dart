@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../data/services/receipt_store.dart';
 import '../../../domain/models/receipt.dart';
 import 'dialogs.dart';
+import 'receipt_viewer.dart';
 
 /// Tracks the receipt of a form so that only the saved file is kept.
 class ReceiptDraft extends ValueNotifier<Receipt?> {
@@ -35,7 +36,7 @@ class ReceiptDraft extends ValueNotifier<Receipt?> {
     value = receipt;
   }
 
-  Future<bool> open() => _store.open(value!);
+  ReceiptStore get store => _store;
 
   /// Call after the form is stored; the replaced file is no longer needed.
   void markSaved() {
@@ -64,9 +65,14 @@ class ReceiptDraft extends ValueNotifier<Receipt?> {
 }
 
 class ReceiptField extends StatelessWidget {
-  const ReceiptField({super.key, required this.draft});
+  const ReceiptField({
+    super.key,
+    required this.draft,
+    this.label = 'Adjuntar comprobante',
+  });
 
   final ReceiptDraft draft;
+  final String label;
 
   Future<void> _pick(BuildContext context) async {
     FocusManager.instance.primaryFocus?.unfocus();
@@ -77,18 +83,6 @@ class ReceiptField extends StatelessWidget {
       if (context.mounted) {
         showMessage(context, 'No se pudo adjuntar. Usa un PDF, JPG o PNG.');
       }
-    }
-  }
-
-  Future<void> _open(BuildContext context) async {
-    var opened = false;
-    try {
-      opened = await draft.open();
-    } catch (error) {
-      debugPrint('could not open a receipt: $error');
-    }
-    if (!opened && context.mounted) {
-      showMessage(context, 'No se pudo abrir el comprobante.');
     }
   }
 
@@ -107,7 +101,9 @@ class ReceiptField extends StatelessWidget {
           ),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
-            onTap: () => receipt == null ? _pick(context) : _open(context),
+            onTap: () => receipt == null
+                ? _pick(context)
+                : showReceipt(context, draft.store, receipt),
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 4, 8),
               child: Row(
@@ -124,7 +120,7 @@ class ReceiptField extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          receipt?.name ?? 'Adjuntar comprobante',
+                          receipt?.name ?? label,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.bodyLarge,
@@ -144,7 +140,7 @@ class ReceiptField extends StatelessWidget {
                     const SizedBox(height: 48)
                   else
                     IconButton(
-                      tooltip: 'Quitar comprobante',
+                      tooltip: 'Quitar archivo',
                       onPressed: () => draft.replace(null),
                       icon: const Icon(Icons.close),
                     ),

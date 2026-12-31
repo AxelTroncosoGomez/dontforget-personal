@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart' show TimeOfDay;
 import 'package:intl/intl.dart';
 
 import '../../../domain/models/month.dart';
@@ -22,7 +23,7 @@ extension DateFormatting on DateTime {
   /// 1 de enero
   String get dayAndMonth => DateFormat.MMMMd(_locale).format(this);
 
-  /// Hoy, Ayer or Jueves 31 de diciembre
+  /// Hoy, Ayer, Mañana or Jueves 31 de diciembre
   String relativeDay(DateTime today) {
     final days = DateTime.utc(
       today.year,
@@ -32,6 +33,7 @@ extension DateFormatting on DateTime {
     return switch (days) {
       0 => 'Hoy',
       1 => 'Ayer',
+      -1 => 'Mañana',
       _ => _capitalize(DateFormat("EEEE d 'de' MMMM", _locale).format(this)),
     };
   }
@@ -51,3 +53,8 @@ String formatClock(Duration value, {bool roundUp = false}) {
   final rest = two(seconds % 60);
   return hours > 0 ? '$hours:${two(minutes)}:$rest' : '$minutes:$rest';
 }
+
+/// 09:05
+String formatTimeOfDay(TimeOfDay time) =>
+    '${time.hour.toString().padLeft(2, '0')}:'
+    '${time.minute.toString().padLeft(2, '0')}';

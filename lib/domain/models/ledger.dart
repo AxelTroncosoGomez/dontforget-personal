@@ -33,6 +33,7 @@ sealed class LedgerEntry {
 
   DateTime get date;
   String get title;
+  Receipt? get receipt;
 
   /// Signed effect on the balance.
   int get delta;
@@ -50,6 +51,7 @@ class Income extends LedgerEntry {
   final int amount;
   @override
   final DateTime date;
+  @override
   final Receipt? receipt;
 
   @override
@@ -65,6 +67,7 @@ class Expense extends LedgerEntry {
     required this.place,
     required this.date,
     required this.items,
+    this.receipt,
   });
 
   final int? id;
@@ -73,6 +76,8 @@ class Expense extends LedgerEntry {
   @override
   final DateTime date;
   final List<ExpenseItem> items;
+  @override
+  final Receipt? receipt;
 
   int get total => items.fold(0, (sum, item) => sum + item.cost);
 
@@ -91,6 +96,8 @@ class BillPayment extends LedgerEntry {
   DateTime get date => bill.paidOn!;
   @override
   String get title => bill.name;
+  @override
+  Receipt? get receipt => bill.receipt;
   @override
   int get delta => -(bill.amount ?? 0);
 }

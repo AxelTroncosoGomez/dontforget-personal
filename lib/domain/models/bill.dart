@@ -8,6 +8,7 @@ class Bill {
     required this.id,
     required this.name,
     required this.month,
+    required this.since,
     this.paid = false,
     this.amount,
     this.paidOn,
@@ -17,6 +18,9 @@ class Bill {
   final int id;
   final String name;
   final Month month;
+
+  /// First month in which this bill has to be paid.
+  final Month since;
   final bool paid;
   final int? amount;
   final DateTime? paidOn;
@@ -25,11 +29,11 @@ class Bill {
   /// Bills are paid on the last day of the month or the first of the next one.
   DateTime get dueDate => month.next.firstDay;
 
-  BillStatus statusOn(DateTime today, {required Month trackedSince}) {
+  BillStatus statusOn(DateTime today) {
     if (paid) {
       return BillStatus.paid;
     }
-    if (month < trackedSince) {
+    if (month < since) {
       return BillStatus.untracked;
     }
     return dayOf(today).isAfter(dueDate)
@@ -47,6 +51,7 @@ class Bill {
       id: id,
       name: name,
       month: month,
+      since: since,
       paid: paid,
       amount: amount,
       paidOn: paidOn,

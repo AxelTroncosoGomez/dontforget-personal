@@ -1,3 +1,4 @@
+import 'package:dont4get/domain/models/ledger.dart';
 import 'package:dont4get/ui/features/shell/section.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -108,6 +109,8 @@ void main() {
     expect(find.text('Rincon Pan'), findsOneWidget);
     expect(find.text('Pan, Queso'), findsOneWidget);
     expect(find.text(r'$1 695 489'), findsOneWidget);
+    expect(find.text(r'-$5 200'), findsNWidgets(2));
+    expect(find.text(r'+$1 700 689'), findsNWidgets(2));
 
     await app.open('Pagos del mes');
     await app.tapText('Arriendo');
@@ -115,7 +118,7 @@ void main() {
     expect(find.text('Ingresa el monto pagado'), findsOneWidget);
     await app.enter('Monto pagado', '450000');
     await app.tapText('Guardar');
-    expect(find.text('1 de 6 pagados'), findsOneWidget);
+    expect(find.text('1 de 9 pagados'), findsOneWidget);
 
     await app.open('Gastos globales');
     expect(find.text(r'$1 245 489'), findsOneWidget);
@@ -158,7 +161,7 @@ void main() {
   });
 
   testWidgets('timer y cronometro', (tester) async {
-    final app = AppHarness(tester)..openClock = true;
+    final app = AppHarness(tester)..openRequest = 'clock';
     await app.start();
     expect(find.text('Iniciar'), findsOneWidget);
     await app.tapText('10 min');
@@ -222,5 +225,145 @@ void main() {
     expect(find.text('Tema claro'), findsOneWidget);
     await app.services.theme.load();
     expect(app.services.theme.value, ThemeMode.dark);
+  });
+
+  testWidgets('la boleta de un gasto se ve desde la lista', (tester) async {
+    final app = AppHarness(tester);
+    await app.start();
+    await app.open('Gastos globales');
+    await app.tapButton('Gasto');
+    await app.tapText('Super');
+    await app.tapText('Online');
+    await app.enter('Nombre', 'Libro');
+    await app.enter('Costo', '9990');
+    await tester.scrollUntilVisible(
+      find.text('Adjuntar boleta'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await app.tapText('Adjuntar boleta');
+    await app.tapText('Ingresar');
+
+    await tester.tap(find.byTooltip('Ver archivo'));
+    await tester.pumpAndSettle();
+    expect(find.text('Pagina 1 de 2'), findsOneWidget);
+    await tester.tap(find.byTooltip('Pagina siguiente'));
+    await tester.pumpAndSettle();
+    expect(find.text('Pagina 2 de 2'), findsOneWidget);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Eliminar'));
+    await tester.pumpAndSettle();
+    await app.tapText('Eliminar');
+    expect(app.deletedReceipts, ['copy.pdf']);
+  });
+
+  testWidgets('un movimiento largo ocupa el mismo alto', (tester) async {
+    final app = AppHarness(tester);
+    await app.start();
+    final now = DateTime.now();
+    Future<void> add(String place, String item) =>
+        app.services.ledger.saveExpense(
+          Expense(
+            category: ExpenseCategory.shop,
+            place: place,
+            date: now,
+            items: [ExpenseItem(name: item, cost: 123456789)],
+          ),
+        );
+    await add('Kiosko', 'Pan');
+    await add('Almacen con un nombre larguisimo ' * 3, 'Queso mantecoso ' * 9);
+    await app.open('Gastos globales');
+    double height(String text) {
+      final row = find.ancestor(
+        of: find.textContaining(text).first,
+        matching: find.byType(Row),
+      );
+      return tester.getSize(row.last).height;
+    }
+
+    expect(height('Almacen'), height('Kiosko'));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('agrega, renombra y quita un pago del mes', (tester) async {
+    final app = AppHarness(tester);
+    await app.start();
+    await app.open('Pagos del mes');
+    Future<void> addBill(String name) async {
+      await tester.scrollUntilVisible(
+        find.text('Agregar pago'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await app.tapText('Agregar pago');
+      await app.enter('Nombre', name);
+      await app.tapText('Agregar');
+    }
+
+    await addBill('Gimnasio');
+    expect(find.text('Gimnasio'), findsOneWidget);
+    await addBill('gimnasio');
+    expect(find.text('Ya tienes un pago con ese nombre.'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+
+    await app.tapText('Gimnasio');
+    await tester.tap(find.byTooltip('Cambiar nombre'));
+    await tester.pumpAndSettle();
+    await app.enter('Nombre', 'Piscina');
+    await app.tapText('Guardar');
+    await tester.tap(find.byTooltip('Quitar pago'));
+    await tester.pumpAndSettle();
+    await app.tapText('Quitar');
+    expect(find.text('Agregar pago'), findsOneWidget);
+    expect(find.text('Piscina'), findsNothing);
+  });
+
+  testWidgets('crea, edita y elimina un recordatorio', (tester) async {
+    final app = AppHarness(tester)..notificationsEnabled = false;
+    await app.start();
+    await app.open('Recordatorios');
+    expect(find.text('Las notificaciones estan bloqueadas.'), findsOneWidget);
+    await app.tapText('Nuevo recordatorio');
+    await app.tapText('Guardar');
+    expect(find.text('Escribe que quieres recordar'), findsOneWidget);
+    await app.enter('Que quieres recordar', 'Renovar carnet');
+    await app.tapText('Mañana a las 9');
+    await app.tapText('No se repite');
+    await app.tapText('Todos los meses');
+    final before = app.syncs;
+    await app.tapText('Guardar');
+    expect(app.syncs, before + 1);
+    expect(find.text('Renovar carnet'), findsOneWidget);
+    expect(find.text('Mañana, 09:00. Todos los meses'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Editar'));
+    await tester.pumpAndSettle();
+    await app.enter('Que quieres recordar', 'Renovar pasaporte');
+    await app.tapText('Guardar');
+    expect(find.text('Renovar pasaporte'), findsOneWidget);
+    await tester.tap(find.byTooltip('Eliminar'));
+    await tester.pumpAndSettle();
+    await app.tapText('Eliminar');
+    expect(find.text('No tienes recordatorios pendientes'), findsOneWidget);
+  });
+
+  testWidgets('los avisos de pagos se apagan en ajustes', (tester) async {
+    final app = AppHarness(tester);
+    await app.start();
+    await app.open('Ajustes');
+    expect(find.text('10:00'), findsOneWidget);
+    await tester.tap(find.byType(Switch));
+    await tester.pumpAndSettle();
+    expect(find.text('10:00'), findsNothing);
+    expect(await app.services.settings.read('bill_alerts'), 'off');
+  });
+
+  testWidgets('un aviso abre su seccion', (tester) async {
+    final app = AppHarness(tester)..openRequest = 'reminders';
+    await app.start();
+    expect(find.text('Nuevo recordatorio'), findsOneWidget);
   });
 }

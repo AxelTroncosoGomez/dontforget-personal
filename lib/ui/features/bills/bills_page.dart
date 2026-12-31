@@ -7,6 +7,7 @@ import '../../core/format/dates.dart';
 import '../../core/format/money.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/bottom_padding.dart';
+import '../../core/widgets/dialogs.dart';
 import '../../core/widgets/month_bar.dart';
 import '../../core/widgets/notice.dart';
 import 'bill_form_page.dart';
@@ -41,9 +42,35 @@ class _BillsPageState extends State<BillsPage> {
           bill: bill,
           receiptStore: widget.receiptStore,
           onSave: widget.viewModel.save,
+          onRename: widget.viewModel.rename,
+          onRemove: widget.viewModel.remove,
         ),
       ),
     );
+  }
+
+  Future<void> _add() async {
+    final name = await askName(
+      context,
+      title: 'Agregar pago',
+      label: 'Nombre',
+      action: 'Agregar',
+    );
+    if (name == null) {
+      return;
+    }
+    var message = 'No se pudo agregar el pago.';
+    try {
+      if (await widget.viewModel.add(name)) {
+        return;
+      }
+      message = 'Ya tienes un pago con ese nombre.';
+    } catch (error) {
+      debugPrint('could not add the bill: $error');
+    }
+    if (mounted) {
+      showMessage(context, message);
+    }
   }
 
   @override
@@ -110,6 +137,17 @@ class _BillsPageState extends State<BillsPage> {
                   ),
                   const Divider(),
                 ],
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: _add,
+                      icon: const Icon(Icons.add),
+                      label: const Text('Agregar pago'),
+                    ),
+                  ),
+                ),
               ],
             ],
           ),

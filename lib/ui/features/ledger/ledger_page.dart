@@ -10,6 +10,7 @@ import '../../core/widgets/bottom_padding.dart';
 import '../../core/widgets/dialogs.dart';
 import '../../core/widgets/month_bar.dart';
 import '../../core/widgets/notice.dart';
+import '../../core/widgets/receipt_viewer.dart';
 import '../../core/widgets/section_title.dart';
 import '../bills/bill_form_page.dart';
 import 'expense_form_page.dart';
@@ -55,8 +56,11 @@ class _LedgerPageState extends State<LedgerPage> {
     return Navigator.push(
       context,
       MaterialPageRoute<void>(
-        builder: (_) =>
-            ExpenseFormPage(viewModel: widget.viewModel, initial: expense),
+        builder: (_) => ExpenseFormPage(
+          viewModel: widget.viewModel,
+          receiptStore: widget.receiptStore,
+          initial: expense,
+        ),
       ),
     );
   }
@@ -101,15 +105,15 @@ class _LedgerPageState extends State<LedgerPage> {
     }
     try {
       switch (entry) {
-        case Income(:final receipt):
+        case Income():
           await widget.viewModel.deleteIncome(entry);
-          if (receipt != null) {
-            await widget.receiptStore.delete(receipt);
-          }
         case Expense():
           await widget.viewModel.deleteExpense(entry);
         case BillPayment():
-          break;
+          return;
+      }
+      if (entry.receipt case final receipt?) {
+        await widget.receiptStore.delete(receipt);
       }
     } catch (error) {
       debugPrint('could not delete the entry: $error');
@@ -175,6 +179,14 @@ class _LedgerPageState extends State<LedgerPage> {
           _EntryTile(
             entry: entry,
             onEdit: () => _edit(entry),
+            onOpenReceipt: switch (entry.receipt) {
+              final receipt? => () => showReceipt(
+                context,
+                widget.receiptStore,
+                receipt,
+              ),
+              null => null,
+            },
             onDelete: entry is BillPayment ? null : () => _delete(entry),
           ),
         )
@@ -258,7 +270,7 @@ class _MonthTotals extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    Widget total(String label, int amount) => Expanded(
+    Widget total(String label, int amount, Color color) => Expanded(
       child: Column(
         children: [
           Text(
@@ -267,7 +279,10 @@ class _MonthTotals extends StatelessWidget {
               color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
-          Text(formatClp(amount), style: theme.textTheme.titleMedium),
+          Text(
+            formatSignedClp(amount),
+            style: theme.textTheme.titleMedium?.copyWith(color: color),
+          ),
         ],
       ),
     );
@@ -278,7 +293,12 @@ class _MonthTotals extends StatelessWidget {
         AppTheme.pagePadding,
         0,
       ),
-      child: Row(children: [total('Ingresos', income), total('Gastos', spent)]),
+      child: Row(
+        children: [
+          total('Ingresos', income, theme.colorScheme.primary),
+          total('Gastos', -spent, theme.colorScheme.error),
+        ],
+      ),
     );
   }
 }
@@ -288,11 +308,13 @@ class _EntryTile extends StatelessWidget {
     required this.entry,
     required this.onEdit,
     required this.onDelete,
+    required this.onOpenReceipt,
   });
 
   final LedgerEntry entry;
   final VoidCallback onEdit;
   final VoidCallback? onDelete;
+  final VoidCallback? onOpenReceipt;
 
   String get _detail => switch (entry) {
     Income(:final receipt) =>
@@ -314,14 +336,22 @@ class _EntryTile extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Wrap(
-                  spacing: 8,
+                Row(
                   children: [
-                    Text(entry.title, style: theme.textTheme.titleMedium),
+                    Flexible(
+                      child: Text(
+                        entry.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleMedium,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
                     Text(
-                      '${isIncome ? '+' : ''}${formatClp(entry.delta.abs())}',
+                      formatSignedClp(entry.delta),
+                      maxLines: 1,
                       style: theme.textTheme.titleMedium?.copyWith(
-                        color: isIncome ? scheme.primary : null,
+                        color: isIncome ? scheme.primary : scheme.error,
                         fontFeatures: tabularFigures,
                       ),
                     ),
@@ -338,6 +368,12 @@ class _EntryTile extends StatelessWidget {
               ],
             ),
           ),
+          if (onOpenReceipt != null)
+            IconButton(
+              tooltip: 'Ver archivo',
+              onPressed: onOpenReceipt,
+              icon: const Icon(Icons.attach_file),
+            ),
           IconButton(
             tooltip: 'Editar',
             onPressed: onEdit,

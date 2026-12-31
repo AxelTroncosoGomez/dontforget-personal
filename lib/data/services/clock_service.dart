@@ -27,10 +27,6 @@ class ClockService {
       _channel.invokeMethod('requestNotifications');
   Future<void> requestBubble() => _channel.invokeMethod('requestBubble');
 
-  /// True once after the user opens the app from the bubble or notification.
-  Future<bool> takeOpenRequest() async =>
-      await _channel.invokeMethod<bool>('takeOpenRequest') ?? false;
-
   Future<ClockSnapshot> _snapshot(String method, [Object? arguments]) async {
     final raw = await _channel.invokeMapMethod<String, Object?>(
       method,

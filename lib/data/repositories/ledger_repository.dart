@@ -49,7 +49,7 @@ class LedgerRepository {
       ORDER BY i.id
       ''', range);
     final payments = await db.rawQuery('''
-      SELECT b.id, b.name, p.month, p.paid, p.amount, p.paid_on,
+      SELECT b.id, b.name, b.since, p.month, p.paid, p.amount, p.paid_on,
              p.receipt_file, p.receipt_name
       FROM ${AppDatabase.billPaymentsTable} p
       JOIN ${AppDatabase.billsTable} b ON b.id = p.bill_id
@@ -83,6 +83,7 @@ class LedgerRepository {
           place: row['place'] as String?,
           date: DateTime.parse(row['date']! as String),
           items: itemsByExpense[row['id']] ?? const [],
+          receipt: Receipt.fromRow(row),
         ),
       for (final row in payments)
         BillPayment(
@@ -131,6 +132,7 @@ class LedgerRepository {
       'category': expense.category.key,
       'place': expense.place,
       'date': dayKey(expense.date),
+      ...Receipt.toRow(expense.receipt),
     };
     await db.transaction((txn) async {
       var id = expense.id;

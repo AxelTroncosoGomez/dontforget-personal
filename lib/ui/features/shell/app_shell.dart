@@ -10,7 +10,10 @@ import '../clock/clock_view_model.dart';
 import '../home/home_page.dart';
 import '../ledger/ledger_page.dart';
 import '../ledger/ledger_view_model.dart';
+import '../reminders/reminders_page.dart';
+import '../reminders/reminders_view_model.dart';
 import '../settings/settings_page.dart';
+import '../settings/settings_view_model.dart';
 import '../todo/todo_page.dart';
 import '../todo/todo_view_model.dart';
 import 'section.dart';
@@ -29,9 +32,20 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
 
   late final _calls = CallsViewModel(widget.services.callBlocking);
   late final _todos = TodoViewModel(widget.services.todos);
-  late final _bills = BillsViewModel(widget.services.bills);
+  late final _bills = BillsViewModel(
+    widget.services.bills,
+    widget.services.notifications,
+  );
   late final _ledger = LedgerViewModel(widget.services.ledger);
   late final _clock = ClockViewModel(widget.services.clock);
+  late final _reminders = RemindersViewModel(
+    widget.services.reminders,
+    widget.services.notifications,
+  );
+  late final _settings = SettingsViewModel(
+    widget.services.settings,
+    widget.services.notifications,
+  );
 
   Section _section = Section.home;
 
@@ -39,17 +53,21 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _openClockIfRequested();
+    _startNotifications();
+    _openRequestedSection();
   }
 
   @override
   void dispose() {
+    widget.services.notifications.listen(null);
     WidgetsBinding.instance.removeObserver(this);
     _calls.dispose();
     _todos.dispose();
     _bills.dispose();
     _ledger.dispose();
     _clock.dispose();
+    _reminders.dispose();
+    _settings.dispose();
     super.dispose();
   }
 
@@ -63,12 +81,27 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     _bills.load();
     _ledger.load();
     _clock.refresh();
-    _openClockIfRequested();
+    _reminders.load();
+    _settings.load();
+    widget.services.notifications.sync();
+    _openRequestedSection();
   }
 
-  Future<void> _openClockIfRequested() async {
-    if (await _clock.takeOpenRequest() && mounted) {
-      setState(() => _section = Section.clock);
+  Future<void> _startNotifications() async {
+    final notifications = widget.services.notifications
+      ..listen(_reminders.load);
+    await notifications.request();
+    // The phone side needs the database created or upgraded first.
+    await _reminders.load();
+    await notifications.sync();
+  }
+
+  Future<void> _openRequestedSection() async {
+    final name = await widget.services.notifications.takeOpenRequest();
+    final section = Section.values.asNameMap()[name];
+    if (section != null && mounted) {
+      Navigator.popUntil(context, (route) => route.isFirst);
+      setState(() => _section = section);
     }
   }
 
@@ -132,9 +165,10 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       ),
       Section.bills => BillsPage(viewModel: _bills, receiptStore: receipts),
       Section.todo => TodoPage(viewModel: _todos),
+      Section.reminders => RemindersPage(viewModel: _reminders),
       Section.clock => ClockPage(viewModel: _clock),
       Section.calls => CallsPage(viewModel: _calls),
-      Section.settings => const SettingsPage(),
+      Section.settings => SettingsPage(viewModel: _settings),
     };
   }
 }
