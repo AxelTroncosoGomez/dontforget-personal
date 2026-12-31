@@ -1,65 +1,62 @@
 package fyi.dont4get
 
 import android.content.Context
+import org.json.JSONArray
 import org.json.JSONObject
 
-data class LastCallRecord(
+data class CallRecord(
     val timestamp: Long,
     val rawHandle: String?,
-    val normalized: String,
-    val ruleCount: Int,
     val blocked: Boolean,
-    val matchedType: String?,
     val matchedPattern: String?,
-    val error: String?,
+    val failed: Boolean,
 )
 
 object CallLogStore {
     private const val PREFS = "d4g_call_log"
-    private const val KEY_LAST = "last_call"
-    private const val KEY_COUNT = "call_count"
+    private const val KEY_HISTORY = "history"
+    private const val MAX_RECORDS = 50
 
-    fun record(context: Context, record: LastCallRecord) {
+    fun record(context: Context, record: CallRecord) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val count = prefs.getInt(KEY_COUNT, 0) + 1
-        val json = JSONObject()
-            .put("timestamp", record.timestamp)
-            .put("rawHandle", record.rawHandle ?: JSONObject.NULL)
-            .put("normalized", record.normalized)
-            .put("ruleCount", record.ruleCount)
-            .put("blocked", record.blocked)
-            .put("matchedType", record.matchedType ?: JSONObject.NULL)
-            .put("matchedPattern", record.matchedPattern ?: JSONObject.NULL)
-            .put("error", record.error ?: JSONObject.NULL)
-            .put("callCount", count)
-        prefs.edit()
-            .putString(KEY_LAST, json.toString())
-            .putInt(KEY_COUNT, count)
-            .apply()
+        val previous = parse(prefs.getString(KEY_HISTORY, null))
+        val updated = JSONArray().put(
+            JSONObject()
+                .put("timestamp", record.timestamp)
+                .put("rawHandle", record.rawHandle ?: JSONObject.NULL)
+                .put("blocked", record.blocked)
+                .put("matchedPattern", record.matchedPattern ?: JSONObject.NULL)
+                .put("failed", record.failed)
+        )
+        for (i in 0 until minOf(previous.length(), MAX_RECORDS - 1)) {
+            updated.put(previous.getJSONObject(i))
+        }
+        // The system may unbind and kill the process right after the call.
+        prefs.edit().putString(KEY_HISTORY, updated.toString()).commit()
     }
 
-    fun load(context: Context): Map<String, Any?>? {
+    fun load(context: Context): List<Map<String, Any?>> {
         val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY_LAST, null) ?: return null
-        return try {
-            val json = JSONObject(raw)
+            .getString(KEY_HISTORY, null)
+        val array = parse(raw)
+        return (0 until array.length()).mapNotNull { array.optJSONObject(it) }.map { json ->
             mapOf(
                 "timestamp" to json.optLong("timestamp"),
-                "rawHandle" to optNullableString(json, "rawHandle"),
-                "normalized" to json.optString("normalized"),
-                "ruleCount" to json.optInt("ruleCount"),
+                "rawHandle" to nullableString(json, "rawHandle"),
                 "blocked" to json.optBoolean("blocked"),
-                "matchedType" to optNullableString(json, "matchedType"),
-                "matchedPattern" to optNullableString(json, "matchedPattern"),
-                "error" to optNullableString(json, "error"),
-                "callCount" to json.optInt("callCount"),
+                "matchedPattern" to nullableString(json, "matchedPattern"),
+                "failed" to json.optBoolean("failed"),
             )
-        } catch (e: Exception) {
-            null
         }
     }
 
-    private fun optNullableString(json: JSONObject, key: String): String? {
-        return if (json.isNull(key)) null else json.optString(key)
-    }
+    private fun parse(raw: String?): JSONArray =
+        try {
+            if (raw == null) JSONArray() else JSONArray(raw)
+        } catch (e: Exception) {
+            JSONArray()
+        }
+
+    private fun nullableString(json: JSONObject, key: String): String? =
+        if (json.isNull(key)) null else json.optString(key)
 }

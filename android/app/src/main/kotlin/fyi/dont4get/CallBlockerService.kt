@@ -6,58 +6,45 @@ import android.util.Log
 
 class CallBlockerService : CallScreeningService() {
     override fun onScreenCall(callDetails: Call.Details) {
-        var blocked = false
+        // Android also reports outgoing calls here.
+        if (callDetails.callDirection != Call.Details.DIRECTION_INCOMING) {
+            return
+        }
+        var matched: BlockRule? = null
+        var failed = false
         try {
-            val handle = callDetails.handle
-            val rawHandle = handle?.toString()
-            val number = handle?.schemeSpecificPart
-            val rules = RuleStore.load(this)
-            val matched = CallRules.firstMatch(number, rules)
-            blocked = matched != null
-            CallLogStore.record(
-                this,
-                LastCallRecord(
-                    timestamp = System.currentTimeMillis(),
-                    rawHandle = rawHandle,
-                    normalized = CallRules.normalize(number),
-                    ruleCount = rules.size,
-                    blocked = blocked,
-                    matchedType = matched?.type?.wire,
-                    matchedPattern = matched?.pattern,
-                    error = null,
-                )
-            )
-            Log.d(
-                TAG,
-                "onScreenCall handle=$rawHandle rules=${rules.size} blocked=$blocked matched=${matched?.pattern}"
+            matched = CallRules.firstMatch(
+                callDetails.handle?.schemeSpecificPart,
+                RuleStore.load(this),
             )
         } catch (e: Exception) {
+            failed = true
             Log.e(TAG, "onScreenCall failed", e)
-            blocked = false
-            try {
-                CallLogStore.record(
-                    this,
-                    LastCallRecord(
-                        timestamp = System.currentTimeMillis(),
-                        rawHandle = callDetails.handle?.toString(),
-                        normalized = "",
-                        ruleCount = 0,
-                        blocked = false,
-                        matchedType = null,
-                        matchedPattern = null,
-                        error = e.javaClass.simpleName,
-                    )
-                )
-            } catch (_: Exception) {
-            }
         }
-        val response = CallResponse.Builder()
-            .setDisallowCall(blocked)
-            .setRejectCall(blocked)
-            .setSkipCallLog(blocked)
-            .setSkipNotification(blocked)
-            .build()
-        respondToCall(callDetails, response)
+        val blocked = matched != null
+        respondToCall(
+            callDetails,
+            CallResponse.Builder()
+                .setDisallowCall(blocked)
+                .setRejectCall(blocked)
+                .setSkipCallLog(blocked)
+                .setSkipNotification(blocked)
+                .build()
+        )
+        try {
+            CallLogStore.record(
+                this,
+                CallRecord(
+                    timestamp = System.currentTimeMillis(),
+                    rawHandle = callDetails.handle?.schemeSpecificPart,
+                    blocked = blocked,
+                    matchedPattern = matched?.pattern,
+                    failed = failed,
+                )
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "could not store the call record", e)
+        }
     }
 
     private companion object {

@@ -102,4 +102,36 @@ class CallRulesTest {
         assertEquals("+56 9 3374 2562", matched?.pattern)
         assertNull(CallRules.firstMatch("+56900000000", rules))
     }
+
+    @Test
+    fun shortChileanPrefixDoesNotMatchForeignNumbers() {
+        val mobiles = listOf(BlockRule(RuleType.PREFIX, "+56 9"))
+        assertTrue(CallRules.shouldBlock("+56912345678", mobiles))
+        assertTrue(CallRules.shouldBlock("912345678", mobiles))
+        assertFalse(CallRules.shouldBlock("+919876543210", mobiles))
+        assertFalse(CallRules.shouldBlock("00919876543210", mobiles))
+        val santiago = listOf(BlockRule(RuleType.PREFIX, "2"))
+        assertTrue(CallRules.shouldBlock("+56223456789", santiago))
+        assertFalse(CallRules.shouldBlock("+27821234567", santiago))
+    }
+
+    @Test
+    fun defaultRuleBlocksNumberWithPlusButNoCountryCode() {
+        assertTrue(CallRules.shouldBlock("+600723123", defaultRules))
+    }
+
+    @Test
+    fun foreignRulesMatchOnlyTheirCountry() {
+        val rules = listOf(BlockRule(RuleType.PREFIX, "+1 800"))
+        assertTrue(CallRules.shouldBlock("+18005551234", rules))
+        assertFalse(CallRules.shouldBlock("+56180055512", rules))
+    }
+
+    @Test
+    fun wildcardRuleMatchesEnding() {
+        val rules = listOf(BlockRule(RuleType.WILDCARD, "*1234"))
+        assertTrue(CallRules.shouldBlock("+56955551234", rules))
+        assertTrue(CallRules.shouldBlock("+34955551234", rules))
+        assertFalse(CallRules.shouldBlock("+56955551235", rules))
+    }
 }

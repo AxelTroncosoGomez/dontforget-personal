@@ -14,108 +14,90 @@ data class BlockRule(val type: RuleType, val pattern: String)
 
 object CallRules {
     private const val CHILE_COUNTRY_CODE = "56"
+    private const val CHILE_FULL_LENGTH = 11
+    private const val NATIONAL_LENGTH = 9
+    private const val MIN_LOOSE_DIGITS = 6
 
     fun defaultRules(): List<BlockRule> =
         listOf(BlockRule(RuleType.PREFIX, "+56 600 723"))
 
     fun normalize(raw: String?): String {
-        var digits = raw.orEmpty().filter { it.isDigit() }
-        if (digits.startsWith("0056")) {
-            digits = digits.removePrefix("00")
-        }
-        return digits
+        val digits = raw.orEmpty().filter { it.isDigit() }
+        return if (digits.startsWith("0056")) digits.removePrefix("00") else digits
     }
 
     fun shouldBlock(raw: String?, rules: List<BlockRule>): Boolean =
         firstMatch(raw, rules) != null
 
     fun firstMatch(raw: String?, rules: List<BlockRule>): BlockRule? {
-        val digits = normalize(raw)
-        if (digits.isEmpty()) {
+        if (normalize(raw).isEmpty()) {
             return null
         }
-        return rules.firstOrNull { matches(digits, it) }
+        return rules.firstOrNull { matches(raw, it) }
     }
 
-    fun matches(numberDigits: String, rule: BlockRule): Boolean {
-        if (numberDigits.isEmpty()) {
+    fun matches(raw: String?, rule: BlockRule): Boolean {
+        val incoming = canonicalNumber(raw)
+        if (incoming.isEmpty()) {
             return false
         }
-        val incoming = numberVariants(numberDigits)
-        return when (rule.type) {
-            RuleType.EXACT -> {
-                val patterns = digitPatternVariants(rule.pattern)
-                patterns.any { pattern -> incoming.any { it == pattern } }
-            }
-            RuleType.PREFIX -> {
-                val patterns = digitPatternVariants(rule.pattern)
-                patterns.any { pattern ->
-                    pattern.isNotEmpty() && incoming.any { it.startsWith(pattern) }
-                }
-            }
-            RuleType.WILDCARD -> {
-                val patterns = wildcardPatternVariants(rule.pattern)
-                patterns.any { pattern ->
-                    pattern.any { it.isDigit() } && incoming.any { globMatches(pattern, it) }
-                }
+        return patternVariants(rule).any { pattern ->
+            when (rule.type) {
+                RuleType.EXACT -> incoming == pattern
+                RuleType.PREFIX -> incoming.startsWith(pattern)
+                RuleType.WILDCARD -> globMatches(pattern, incoming)
             }
         }
     }
 
-    private fun digitPatternVariants(raw: String?): Set<String> {
-        val digits = normalize(raw)
-        if (digits.isEmpty()) {
+    // Full number with country code. Numbers without one are treated as Chilean.
+    private fun canonicalNumber(raw: String?): String {
+        val digits = raw.orEmpty().filter { it.isDigit() }
+        return when {
+            digits.isEmpty() -> ""
+            digits.startsWith("00") -> digits.removePrefix("00")
+            raw.orEmpty().trim().startsWith("+") -> digits
+            digits.startsWith(CHILE_COUNTRY_CODE) && digits.length >= CHILE_FULL_LENGTH -> digits
+            else -> CHILE_COUNTRY_CODE + digits
+        }
+    }
+
+    private fun patternVariants(rule: BlockRule): Set<String> {
+        val wildcard = rule.type == RuleType.WILDCARD
+        val cleaned = rule.pattern.filter { it.isDigit() || (wildcard && (it == '*' || it == '?')) }
+        if (cleaned.none { it.isDigit() }) {
             return emptySet()
         }
-        return numberVariants(digits)
-    }
-
-    private fun wildcardPatternVariants(raw: String?): Set<String> {
-        val cleaned = buildString {
-            for (ch in raw.orEmpty()) {
-                if (ch.isDigit() || ch == '*' || ch == '?') {
-                    append(ch)
-                }
+        val international = rule.pattern.trim().startsWith("+") || cleaned.startsWith("00")
+        val body = if (cleaned.startsWith("00")) cleaned.removePrefix("00") else cleaned
+        val variants = linkedSetOf<String>()
+        if (international || body.startsWith("*") || body.startsWith(CHILE_COUNTRY_CODE)) {
+            variants.add(body)
+        }
+        if (!international) {
+            variants.add(CHILE_COUNTRY_CODE + body)
+            if (body.length > NATIONAL_LENGTH) {
+                variants.add(body)
             }
         }
-        if (cleaned.isEmpty()) {
-            return emptySet()
+        // Some carriers send "+600..." without the country code. Short patterns are
+        // left out because "+56 9" would then match foreign numbers such as "+91...".
+        val national = if (international) body.removePrefix(CHILE_COUNTRY_CODE) else body
+        val isChilean = !international || body.startsWith(CHILE_COUNTRY_CODE)
+        if (isChilean && national.takeWhile { it.isDigit() }.length >= MIN_LOOSE_DIGITS) {
+            variants.add(national)
         }
-        val normalized = if (cleaned.startsWith("0056")) cleaned.removePrefix("00") else cleaned
-        val variants = linkedSetOf(normalized)
-        if (normalized.startsWith(CHILE_COUNTRY_CODE) && normalized.length > 2) {
-            val stripped = normalized.substring(2)
-            if (stripped.any { it.isDigit() }) {
-                variants.add(stripped)
-            }
-        } else if (normalized.startsWith("9")) {
-            variants.add(CHILE_COUNTRY_CODE + normalized)
-        }
-        return variants
-    }
-
-    private fun numberVariants(digits: String): Set<String> {
-        val variants = linkedSetOf(digits)
-        if (digits.startsWith(CHILE_COUNTRY_CODE) && digits.length > 2) {
-            variants.add(digits.substring(2))
-        } else if (digits.length == 9) {
-            variants.add(CHILE_COUNTRY_CODE + digits)
-        }
-        return variants
+        return variants.filterTo(linkedSetOf()) { variant -> variant.any { it.isDigit() } }
     }
 
     private fun globMatches(pattern: String, value: String): Boolean {
-        val regex = StringBuilder("^")
-        for (ch in pattern) {
+        val regex = pattern.map { ch ->
             when (ch) {
-                '*' -> regex.append(".*")
-                '?' -> regex.append('.')
-                '.', '\\', '+', '(', ')', '[', ']', '{', '}', '^', '$', '|' ->
-                    regex.append('\\').append(ch)
-                else -> regex.append(ch)
+                '*' -> ".*"
+                '?' -> "."
+                else -> ch.toString()
             }
-        }
-        regex.append('$')
-        return Regex(regex.toString()).matches(value)
+        }.joinToString("")
+        return Regex(regex).matches(value)
     }
 }
