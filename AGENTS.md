@@ -68,6 +68,26 @@ Estan en `.agents/skills/` (copia local versionada en git) y fijadas en `skills-
 - Crecimiento del proyecto: seguir `flutter-apply-architecture-best-practices`.
 - Dependencias: `dart-resolve-package-conflicts`; cobertura: `dart-collect-coverage`.
 
+## Releases
+
+Los releases se generan con tags `vX.Y.Z` y el workflow `.github/workflows/release.yml`. Antes de crear el tag hay que actualizar la version base en `pubspec.yaml` para que coincida (por ejemplo `version: 1.2.0+4`), hacer commit y subir el cambio.
+
+```bash
+git tag v1.2.0
+git push origin v1.2.0
+```
+
+El workflow valida el tag, corre `flutter analyze`, `flutter test`, compila el APK release firmado, corre los tests Kotlin, verifica la firma, genera `D4G-<version>.apk` y `D4G-<version>.apk.sha256`, y publica el GitHub Release con notas automaticas. El versionName sale del tag y el versionCode es `major * 10000 + minor * 100 + patch`.
+
+Secrets requeridos en GitHub: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_PASSWORD` y `ANDROID_KEY_ALIAS`. Para cargarlos desde un computador con `gh` autenticado y la keystore local:
+
+```bash
+base64 -w0 android/app/d4g-release.jks | gh secret set ANDROID_KEYSTORE_BASE64
+grep '^storePassword=' android/key.properties | cut -d= -f2- | gh secret set ANDROID_KEYSTORE_PASSWORD
+grep '^keyPassword=' android/key.properties | cut -d= -f2- | gh secret set ANDROID_KEY_PASSWORD
+grep '^keyAlias=' android/key.properties | cut -d= -f2- | gh secret set ANDROID_KEY_ALIAS
+```
+
 ## Reinstalar o actualizar skills en otro computador
 
 Requisito: Node con `npx`. El repo ya incluye `.agents/skills/` y `skills-lock.json`, asi que al clonar no hace falta reinstalar; si falta la carpeta, restaurar con:
