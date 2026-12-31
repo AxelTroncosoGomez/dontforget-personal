@@ -73,7 +73,7 @@ class ClockBubble(private val context: Context) {
         gravity = Gravity.CENTER
         setPadding(dp(18), dp(11), dp(18), dp(11))
         background = this@ClockBubble.background
-        setOnClickListener { context.startActivity(ClockService.openIntent(context)) }
+        setOnClickListener { context.startActivity(OpenRequest.intent(context, ClockService.SECTION)) }
 
         val slop = ViewConfiguration.get(context).scaledTouchSlop
         var startX = 0

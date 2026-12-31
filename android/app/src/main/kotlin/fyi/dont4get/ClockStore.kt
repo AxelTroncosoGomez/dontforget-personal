@@ -66,7 +66,7 @@ object ClockStore {
         }
         val at = System.currentTimeMillis() + state.remaining(now())
         alarms.setAlarmClock(
-            AlarmManager.AlarmClockInfo(at, ClockService.openAppIntent(context)),
+            AlarmManager.AlarmClockInfo(at, OpenRequest.pendingIntent(context, ClockService.SECTION)),
             fire,
         )
     }

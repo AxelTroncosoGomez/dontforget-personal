@@ -175,7 +175,7 @@ class ClockService : Service() {
         val ringingNow = state.timerStatus == ClockStatus.RINGING
         val builder = Notification.Builder(this, if (ringingNow) CHANNEL_ALARM else CHANNEL_RUNNING)
             .setSmallIcon(R.drawable.ic_stat_clock)
-            .setContentIntent(openAppIntent(this))
+            .setContentIntent(OpenRequest.pendingIntent(this, SECTION))
             .setOngoing(true)
             .setOnlyAlertOnce(!ringingNow)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
@@ -228,7 +228,7 @@ class ClockService : Service() {
     }
 
     companion object {
-        const val EXTRA_OPEN_CLOCK = "open_clock"
+        const val SECTION = "clock"
         private const val ACTION_STOP_ALARM = "fyi.dont4get.STOP_ALARM"
         private const val CHANNEL_RUNNING = "clock_running"
         private const val CHANNEL_ALARM = "clock_alarm"
@@ -250,21 +250,5 @@ class ClockService : Service() {
                 }
             }
         }
-
-        fun openIntent(context: Context): Intent =
-            Intent(context, MainActivity::class.java)
-                .putExtra(EXTRA_OPEN_CLOCK, true)
-                .addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK or
-                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                        Intent.FLAG_ACTIVITY_CLEAR_TOP
-                )
-
-        fun openAppIntent(context: Context): PendingIntent = PendingIntent.getActivity(
-            context,
-            2,
-            openIntent(context),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
     }
 }

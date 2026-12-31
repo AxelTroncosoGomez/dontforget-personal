@@ -1,6 +1,7 @@
 package fyi.dont4get
 
 import android.Manifest
+import android.app.NotificationManager
 import android.app.role.RoleManager
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -19,6 +20,7 @@ class MainActivity : FlutterActivity() {
         const val CALLS_CHANNEL = "dontforget/call_blocking"
         const val RECEIPTS_CHANNEL = "dontforget/receipts"
         const val CLOCK_CHANNEL = "dontforget/clock"
+        const val NOTIFICATIONS_CHANNEL = "dontforget/notifications"
         const val ROLE_REQUEST_CODE = 1001
         const val RECEIPT_REQUEST_CODE = 1002
         const val NOTIFICATIONS_REQUEST_CODE = 1003
@@ -27,6 +29,7 @@ class MainActivity : FlutterActivity() {
 
     private var pendingReceipt: MethodChannel.Result? = null
     private var clockListener: (() -> Unit)? = null
+    private var remindersListener: (() -> Unit)? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -38,11 +41,19 @@ class MainActivity : FlutterActivity() {
         val listener = { clock.invokeMethod("changed", null) }
         clockListener = listener
         ClockStore.onChanged = listener
+        val notifications = MethodChannel(messenger, NOTIFICATIONS_CHANNEL)
+        notifications.setMethodCallHandler(::onNotificationsMethod)
+        val reminders = { notifications.invokeMethod("changed", null) }
+        remindersListener = reminders
+        Reminders.onChanged = reminders
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         if (ClockStore.onChanged === clockListener) {
             ClockStore.onChanged = null
+        }
+        if (Reminders.onChanged === remindersListener) {
+            Reminders.onChanged = null
         }
         super.cleanUpFlutterEngine(flutterEngine)
     }
@@ -75,14 +86,18 @@ class MainActivity : FlutterActivity() {
             result.success(null)
             return
         }
+        inBackground(result) { ReceiptFiles.import(applicationContext, uri) }
+    }
+
+    private fun inBackground(result: MethodChannel.Result, work: () -> Any) {
         thread {
-            val imported = runCatching { ReceiptFiles.import(applicationContext, uri) }
+            val outcome = runCatching(work)
             runOnUiThread {
-                imported.fold(
+                outcome.fold(
                     onSuccess = { result.success(it) },
                     onFailure = {
-                        Log.e(TAG, "could not import the receipt", it)
-                        result.error("import_failed", null, null)
+                        Log.e(TAG, "receipt operation failed", it)
+                        result.error("receipt_failed", null, null)
                     },
                 )
             }
@@ -139,6 +154,18 @@ class MainActivity : FlutterActivity() {
                     result.error("picker_unavailable", null, null)
                 }
             }
+            "describe" -> {
+                val name = call.arguments as String
+                inBackground(result) { ReceiptFiles.describe(applicationContext, name) }
+            }
+            "renderPage" -> {
+                val name = call.argument<String>("file")!!
+                val page = call.argument<Int>("page")!!
+                val width = call.argument<Int>("width")!!
+                inBackground(result) {
+                    ReceiptFiles.renderPage(applicationContext, name, page, width)
+                }
+            }
             "open" -> result.success(ReceiptFiles.open(this, call.arguments as String))
             "delete" -> {
                 ReceiptFiles.delete(this, call.arguments as String)
@@ -163,15 +190,7 @@ class MainActivity : FlutterActivity() {
             "pauseStopwatch" -> updateClock(result) { it.pauseStopwatch(now) }
             "resetStopwatch" -> updateClock(result) { it.resetStopwatch() }
             "requestNotifications" -> {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                    checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
-                    PackageManager.PERMISSION_GRANTED
-                ) {
-                    requestPermissions(
-                        arrayOf(Manifest.permission.POST_NOTIFICATIONS),
-                        NOTIFICATIONS_REQUEST_CODE,
-                    )
-                }
+                requestNotifications()
                 result.success(null)
             }
             "requestBubble" -> {
@@ -183,12 +202,44 @@ class MainActivity : FlutterActivity() {
                 )
                 result.success(null)
             }
-            "takeOpenRequest" -> {
-                val requested = intent.getBooleanExtra(ClockService.EXTRA_OPEN_CLOCK, false)
-                intent.removeExtra(ClockService.EXTRA_OPEN_CLOCK)
-                result.success(requested)
-            }
             else -> result.notImplemented()
+        }
+    }
+
+    private fun onNotificationsMethod(call: MethodCall, result: MethodChannel.Result) {
+        when (call.method) {
+            "sync" -> {
+                Reminders.sync(applicationContext)
+                result.success(null)
+            }
+            "areEnabled" -> result.success(
+                getSystemService(NotificationManager::class.java).areNotificationsEnabled()
+            )
+            "request" -> {
+                requestNotifications()
+                result.success(null)
+            }
+            "openSettings" -> {
+                startActivity(
+                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                )
+                result.success(null)
+            }
+            "takeOpenRequest" -> result.success(OpenRequest.take(intent))
+            else -> result.notImplemented()
+        }
+    }
+
+    private fun requestNotifications() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(
+                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                NOTIFICATIONS_REQUEST_CODE,
+            )
         }
     }
 
