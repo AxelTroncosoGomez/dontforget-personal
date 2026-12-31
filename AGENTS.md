@@ -11,6 +11,8 @@ D4G es una app Android personal (Flutter + Kotlin) que rechaza llamadas entrante
 - `lib/block_rule.dart` y `lib/call_diagnostics.dart`: modelos Dart.
 - `android/app/src/main/kotlin/fyi/dont4get/CallRules.kt`: normalizacion y matching (exacto, prefijo, comodin `*` y `?`).
 - `CallBlockerService.kt`: servicio de filtrado; `RuleStore.kt`: reglas en SharedPreferences; `CallLogStore.kt`: ultima llamada analizada; `MainActivity.kt`: canal nativo y rol de Android.
+- `lib/data/services/app_database.dart`: base SQLite local `d4g.db` con `sqflite`; `lib/data/repositories/todo_repository.dart`: CRUD de tareas; `lib/domain/models/todo_item.dart`: modelo `TodoItem`.
+- `lib/ui/features/todo/`: `TodoViewModel` (`ChangeNotifier`) y `TodoPage` para la seccion TODO del sidebar; `lib/ui/core/widgets/bottom_padding.dart`: padding inferior reutilizable.
 
 ## Entorno (Ubuntu 24)
 

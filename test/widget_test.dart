@@ -1,7 +1,48 @@
+import 'package:dont4get/data/repositories/todo_repository.dart';
+import 'package:dont4get/domain/models/todo_item.dart';
 import 'package:dont4get/main.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+class _FakeTodoRepository implements TodoRepository {
+  final List<TodoItem> items = [];
+  int _nextId = 1;
+
+  @override
+  Future<List<TodoItem>> getAll() async => [...items];
+
+  @override
+  Future<TodoItem> add(String title) async {
+    final now = DateTime.now();
+    final item = TodoItem(
+      id: _nextId++,
+      title: title.trim(),
+      completed: false,
+      createdAt: now,
+      updatedAt: now,
+    );
+    items.add(item);
+    return item;
+  }
+
+  @override
+  Future<void> setCompleted(int id, bool completed) async {
+    final index = items.indexWhere((item) => item.id == id);
+    items[index] = items[index].copyWith(completed: completed);
+  }
+
+  @override
+  Future<void> updateTitle(int id, String title) async {
+    final index = items.indexWhere((item) => item.id == id);
+    items[index] = items[index].copyWith(title: title.trim());
+  }
+
+  @override
+  Future<void> delete(int id) async {
+    items.removeWhere((item) => item.id == id);
+  }
+}
 
 void main() {
   const channel = MethodChannel('dontforget/call_blocking');
@@ -172,6 +213,56 @@ void main() {
       find.textContaining('Se bloquearia con la regla +56 9 3374 2562'),
       findsOneWidget,
     );
+
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      channel,
+      null,
+    );
+  });
+
+  testWidgets('TODO agrega, completa y elimina tareas', (tester) async {
+    final repository = _FakeTodoRepository();
+
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      channel,
+      (call) async {
+        switch (call.method) {
+          case 'isRoleHeld':
+            return false;
+          case 'getRules':
+            return <dynamic>[];
+          case 'getLastCall':
+            return null;
+        }
+        return null;
+      },
+    );
+
+    await tester.pumpWidget(D4GApp(todoRepository: repository));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.menu));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('TODO'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('No tienes tareas todavia.'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), 'Comprar pan');
+    await tester.tap(find.byTooltip('Agregar tarea'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Comprar pan'), findsOneWidget);
+    expect(repository.items.single.title, 'Comprar pan');
+
+    await tester.tap(find.byType(Checkbox));
+    await tester.pumpAndSettle();
+    expect(repository.items.single.completed, isTrue);
+
+    await tester.tap(find.byTooltip('Eliminar tarea'));
+    await tester.pumpAndSettle();
+    expect(find.text('No tienes tareas todavia.'), findsOneWidget);
+    expect(repository.items, isEmpty);
 
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       channel,

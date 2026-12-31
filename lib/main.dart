@@ -3,15 +3,20 @@ import 'package:flutter/material.dart';
 import 'block_rule.dart';
 import 'call_blocking.dart';
 import 'call_diagnostics.dart';
+import 'data/repositories/todo_repository.dart';
+import 'data/services/app_database.dart';
+import 'ui/features/todo/todo_page.dart';
+import 'ui/features/todo/todo_view_model.dart';
 
 void main() {
   runApp(const D4GApp());
 }
 
 class D4GApp extends StatelessWidget {
-  const D4GApp({super.key, this.callBlocking});
+  const D4GApp({super.key, this.callBlocking, this.todoRepository});
 
   final CallBlocking? callBlocking;
+  final TodoRepository? todoRepository;
 
   @override
   Widget build(BuildContext context) {
@@ -22,24 +27,34 @@ class D4GApp extends StatelessWidget {
         colorScheme: ColorScheme.fromSeed(seedColor: Colors.indigo),
         useMaterial3: true,
       ),
-      home: HomeShell(callBlocking: callBlocking ?? CallBlocking()),
+      home: HomeShell(
+        callBlocking: callBlocking ?? CallBlocking(),
+        todoRepository: todoRepository,
+      ),
     );
   }
 }
 
 class HomeShell extends StatefulWidget {
-  const HomeShell({super.key, required this.callBlocking});
+  const HomeShell({
+    super.key,
+    required this.callBlocking,
+    this.todoRepository,
+  });
 
   final CallBlocking callBlocking;
+  final TodoRepository? todoRepository;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
 }
 
 class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
-  static const _titles = ['Inicio', 'Bloqueo de llamadas', 'Ajustes'];
+  static const _titles = ['Inicio', 'Bloqueo de llamadas', 'TODO', 'Ajustes'];
 
   final _scaffoldKey = GlobalKey<ScaffoldState>();
+
+  late final TodoViewModel _todoViewModel;
 
   int _selectedIndex = 0;
   bool _active = false;
@@ -53,12 +68,16 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _todoViewModel = TodoViewModel(
+      widget.todoRepository ?? TodoRepository(AppDatabase()),
+    );
     _refreshAll();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _todoViewModel.dispose();
     super.dispose();
   }
 
@@ -190,6 +209,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     if (index == 1) {
       _refreshLastCall();
     }
+    if (index == 2 && !_todoViewModel.hasLoaded) {
+      _todoViewModel.load();
+    }
   }
 
   @override
@@ -225,6 +247,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             selectedIcon: Icon(Icons.phone_disabled),
             label: Text('Llamadas'),
           ),
+          const NavigationDrawerDestination(
+            icon: Icon(Icons.checklist_outlined),
+            selectedIcon: Icon(Icons.checklist),
+            label: Text('TODO'),
+          ),
           const Divider(indent: 28, endIndent: 28),
           const NavigationDrawerDestination(
             icon: Icon(Icons.settings_outlined),
@@ -254,6 +281,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           onTestNumber: _openTestNumberDialog,
         );
       case 2:
+        return TodoPage(viewModel: _todoViewModel);
+      case 3:
         return const _SettingsPage();
       default:
         return _HomePage(
@@ -617,7 +646,7 @@ class _SettingsPage extends StatelessWidget {
               ListTile(
                 leading: Icon(Icons.info_outline),
                 title: Text('Version'),
-                subtitle: Text('1.1.1'),
+                subtitle: Text('1.2.0'),
               ),
               Divider(height: 1),
               ListTile(
