@@ -13,11 +13,7 @@ class TodoItem {
   final DateTime createdAt;
   final DateTime updatedAt;
 
-  TodoItem copyWith({
-    String? title,
-    bool? completed,
-    DateTime? updatedAt,
-  }) {
+  TodoItem copyWith({String? title, bool? completed, DateTime? updatedAt}) {
     return TodoItem(
       id: id,
       title: title ?? this.title,

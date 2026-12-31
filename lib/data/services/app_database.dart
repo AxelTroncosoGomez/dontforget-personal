@@ -1,28 +1,43 @@
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
+import '../../domain/models/month.dart';
+
 class AppDatabase {
-  AppDatabase({DatabaseFactory? factory, String? path})
-      : _factory = factory,
-        _path = path;
+  AppDatabase({DatabaseFactory? factory, String? path, DateTime? now})
+    : _factory = factory,
+      _path = path,
+      _now = now;
 
   static const databaseName = 'd4g.db';
-  static const databaseVersion = 1;
+  static const databaseVersion = 2;
   static const todosTable = 'todos';
+  static const settingsTable = 'settings';
+  static const billsTable = 'bills';
+  static const billPaymentsTable = 'bill_payments';
+  static const incomesTable = 'incomes';
+  static const expensesTable = 'expenses';
+  static const expenseItemsTable = 'expense_items';
+  static const placesTable = 'places';
+  static const trackedSinceKey = 'bills_tracked_since';
 
   final DatabaseFactory? _factory;
   final String? _path;
-  Database? _database;
+  final DateTime? _now;
+  Future<Database>? _opening;
 
-  Future<Database> open() async {
-    final existing = _database;
-    if (existing != null && existing.isOpen) {
-      return existing;
-    }
+  Future<Database> open() {
+    return _opening ??= _open().onError<Object>((error, stackTrace) {
+      _opening = null;
+      Error.throwWithStackTrace(error, stackTrace);
+    });
+  }
+
+  Future<Database> _open() async {
     final factory = _factory ?? databaseFactory;
     final databasePath =
         _path ?? p.join(await factory.getDatabasesPath(), databaseName);
-    final database = await factory.openDatabase(
+    return factory.openDatabase(
       databasePath,
       options: OpenDatabaseOptions(
         version: databaseVersion,
@@ -30,8 +45,6 @@ class AppDatabase {
         onUpgrade: _onUpgrade,
       ),
     );
-    _database = database;
-    return database;
   }
 
   Future<void> _onCreate(Database db, int version) async {
@@ -44,17 +57,110 @@ class AppDatabase {
         updated_at INTEGER NOT NULL
       )
     ''');
+    await _createFinanceTables(db);
   }
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
-    // Add migrations here when the schema version increases.
+    if (oldVersion < 2) {
+      await _createFinanceTables(db);
+    }
+  }
+
+  Future<void> _createFinanceTables(Database db) async {
+    final batch = db.batch()
+      ..execute('''
+        CREATE TABLE $settingsTable (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL
+        )
+      ''')
+      ..execute('''
+        CREATE TABLE $billsTable (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          name TEXT NOT NULL UNIQUE
+        )
+      ''')
+      ..execute('''
+        CREATE TABLE $billPaymentsTable (
+          bill_id INTEGER NOT NULL,
+          month TEXT NOT NULL,
+          paid INTEGER NOT NULL,
+          amount INTEGER,
+          paid_on TEXT,
+          receipt_file TEXT,
+          receipt_name TEXT,
+          PRIMARY KEY (bill_id, month)
+        )
+      ''')
+      ..execute('''
+        CREATE TABLE $incomesTable (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          amount INTEGER NOT NULL,
+          date TEXT NOT NULL,
+          receipt_file TEXT,
+          receipt_name TEXT
+        )
+      ''')
+      ..execute('''
+        CREATE TABLE $expensesTable (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          category TEXT NOT NULL,
+          place TEXT,
+          date TEXT NOT NULL
+        )
+      ''')
+      ..execute('''
+        CREATE TABLE $expenseItemsTable (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          expense_id INTEGER NOT NULL,
+          name TEXT NOT NULL,
+          cost INTEGER NOT NULL
+        )
+      ''')
+      ..execute(
+        'CREATE INDEX expense_items_by_expense '
+        'ON $expenseItemsTable (expense_id)',
+      )
+      ..execute('''
+        CREATE TABLE $placesTable (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          category TEXT NOT NULL,
+          name TEXT NOT NULL COLLATE NOCASE,
+          UNIQUE (category, name)
+        )
+      ''');
+    const bills = [
+      'Arriendo',
+      'Luz',
+      'Agua',
+      'Telefono',
+      'Internet Hogar',
+      'Gastos Comunes',
+    ];
+    for (final name in bills) {
+      batch.insert(billsTable, {'name': name});
+    }
+    const places = {
+      'super': ['Lider', 'Santa Isabel', 'Jumbo', 'Tottus', 'Distribuidora'],
+      'negocio': ['Rincon Pan', 'Tiendita'],
+    };
+    for (final MapEntry(key: category, value: names) in places.entries) {
+      for (final name in names) {
+        batch.insert(placesTable, {'category': category, 'name': name});
+      }
+    }
+    // On the first of a month, last month's bills are still payable.
+    final now = _now ?? DateTime.now();
+    final since = Month.of(DateTime(now.year, now.month, now.day - 1));
+    batch.insert(settingsTable, {'key': trackedSinceKey, 'value': since.key});
+    await batch.commit(noResult: true);
   }
 
   Future<void> close() async {
-    final database = _database;
-    _database = null;
-    if (database != null && database.isOpen) {
-      await database.close();
+    final opening = _opening;
+    _opening = null;
+    if (opening != null) {
+      await (await opening).close();
     }
   }
 }

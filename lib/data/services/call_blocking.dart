@@ -1,11 +1,11 @@
 import 'package:flutter/services.dart';
 
-import 'block_rule.dart';
-import 'call_diagnostics.dart';
+import '../../domain/models/block_rule.dart';
+import '../../domain/models/call_record.dart';
 
 class CallBlocking {
   CallBlocking({MethodChannel? channel})
-      : _channel = channel ?? const MethodChannel('dontforget/call_blocking');
+    : _channel = channel ?? const MethodChannel('dontforget/call_blocking');
 
   final MethodChannel _channel;
 
@@ -33,14 +33,12 @@ class CallBlocking {
     );
   }
 
-  Future<LastCallInfo?> getLastCall() async {
-    final raw = await _channel.invokeMethod<Map<Object?, Object?>>(
-      'getLastCall',
-    );
-    if (raw == null) {
-      return null;
-    }
-    return LastCallInfo.fromMap(raw);
+  Future<List<CallRecord>> getHistory() async {
+    final raw = await _channel.invokeMethod<List<dynamic>>('getHistory');
+    return (raw ?? const [])
+        .whereType<Map>()
+        .map((item) => CallRecord.fromMap(item))
+        .toList();
   }
 
   Future<TestNumberResult> testNumber(String number) async {

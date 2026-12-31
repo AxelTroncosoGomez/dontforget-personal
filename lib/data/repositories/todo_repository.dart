@@ -53,10 +53,7 @@ class TodoRepository {
     final db = await _database.open();
     await db.update(
       AppDatabase.todosTable,
-      {
-        'title': trimmed,
-        'updated_at': DateTime.now().millisecondsSinceEpoch,
-      },
+      {'title': trimmed, 'updated_at': DateTime.now().millisecondsSinceEpoch},
       where: 'id = ?',
       whereArgs: [id],
     );
@@ -64,17 +61,17 @@ class TodoRepository {
 
   Future<void> delete(int id) async {
     final db = await _database.open();
-    await db.delete(
-      AppDatabase.todosTable,
-      where: 'id = ?',
-      whereArgs: [id],
-    );
+    await db.delete(AppDatabase.todosTable, where: 'id = ?', whereArgs: [id]);
   }
 
   String _normalizeTitle(String title) {
     final trimmed = title.trim();
     if (trimmed.isEmpty) {
-      throw ArgumentError.value(title, 'title', 'La tarea no puede estar vacia');
+      throw ArgumentError.value(
+        title,
+        'title',
+        'La tarea no puede estar vacia',
+      );
     }
     return trimmed;
   }

@@ -1,0 +1,54 @@
+import 'data/repositories/bills_repository.dart';
+import 'data/repositories/ledger_repository.dart';
+import 'data/repositories/settings_repository.dart';
+import 'data/repositories/todo_repository.dart';
+import 'data/services/app_database.dart';
+import 'data/services/call_blocking.dart';
+import 'data/services/clock_service.dart';
+import 'data/services/receipt_store.dart';
+import 'ui/core/theme/theme_controller.dart';
+
+/// Everything the UI depends on. Tests replace individual pieces.
+class AppServices {
+  AppServices({
+    AppDatabase? database,
+    CallBlocking? callBlocking,
+    TodoRepository? todos,
+    BillsRepository? bills,
+    LedgerRepository? ledger,
+    ClockService? clock,
+    ReceiptStore? receipts,
+  }) : this._(
+         database ?? AppDatabase(),
+         callBlocking,
+         todos,
+         bills,
+         ledger,
+         clock,
+         receipts,
+       );
+
+  AppServices._(
+    AppDatabase database,
+    CallBlocking? callBlocking,
+    TodoRepository? todos,
+    BillsRepository? bills,
+    LedgerRepository? ledger,
+    ClockService? clock,
+    ReceiptStore? receipts,
+  ) : callBlocking = callBlocking ?? CallBlocking(),
+      todos = todos ?? TodoRepository(database),
+      bills = bills ?? BillsRepository(database),
+      ledger = ledger ?? LedgerRepository(database),
+      clock = clock ?? ClockService(),
+      receipts = receipts ?? const ReceiptStore(),
+      theme = ThemeController(SettingsRepository(database));
+
+  final CallBlocking callBlocking;
+  final TodoRepository todos;
+  final BillsRepository bills;
+  final LedgerRepository ledger;
+  final ClockService clock;
+  final ReceiptStore receipts;
+  final ThemeController theme;
+}
