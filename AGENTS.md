@@ -13,12 +13,15 @@ D4G es una app Android personal (Flutter + Kotlin) de uso diario: finanzas, pago
 - `lib/data/services/app_database.dart`: SQLite `d4g.db`. Todo cambio de esquema sube `databaseVersion` y agrega su paso en `_onUpgrade`, sin perder datos.
 - `lib/data/repositories/`: tareas, notas, pagos del mes, movimientos, recordatorios, ajustes y buscador.
 - `DB.MD`: esquema y reglas de la base. Se actualiza junto con cada cambio de esquema.
-- `android/app/src/main/kotlin/fyi/dont4get/`: `CallRules.kt`, `CallBlockerService.kt`, `RuleStore.kt` y `CallLogStore.kt` (llamadas); `ClockState.kt`, `ClockStore.kt`, `ClockService.kt`, `ClockAlarmReceiver.kt` y `ClockBubble.kt` (tiempo, alarma y burbuja); `Reminders.kt`, `ReminderTimes.kt` y `ReminderReceiver.kt` (recordatorios y avisos de pagos, que leen `d4g.db` sin abrir la app); `Digest.kt` (resumen y tareas olvidadas); `BackgroundAccess.kt` (permisos del telefono para avisar con la app cerrada); `OpenRequest.kt` (abrir una seccion desde un aviso); `ReceiptFiles.kt` (comprobantes y paginas PDF); `MainActivity.kt` (canales).
+- `android/app/src/main/kotlin/fyi/dont4get/`: `CallRules.kt`, `CallBlockerService.kt`, `RuleStore.kt` y `CallLogStore.kt` (llamadas); `ClockState.kt`, `ClockStore.kt`, `ClockService.kt`, `ClockAlarmReceiver.kt` y `ClockBubble.kt` (tiempo, alarma y burbuja); `Reminders.kt`, `ReminderTimes.kt` y `ReminderReceiver.kt` (recordatorios y avisos de pagos, que leen `d4g.db` sin abrir la app); `Digest.kt` (resumen y tareas olvidadas); `BackgroundAccess.kt` (permisos del telefono para avisar con la app cerrada); `OpenRequest.kt` (abrir una seccion desde un aviso); `ReceiptFiles.kt` (comprobantes y paginas PDF); `BankApp.kt` (abrir la app del banco); `MainActivity.kt` (canales).
 
 ## Reglas de negocio
 
 - El saldo es global: todos los ingresos menos todos los gastos y los pagos del mes marcados como pagados.
 - Un pago del mes vence el dia 1 del mes siguiente y esta atrasado desde el dia 2. Cada pago cuenta desde su mes `since`; los anteriores no son atraso.
+- Un pago es una cuenta (la paga el usuario) o una suscripcion (se cobra sola). La suscripcion nunca atrasa ni avisa como pago pendiente: desde su dia de cobro pide confirmar el monto y solo entonces baja el saldo.
+- El repositorio es publico: numeros de cliente y datos del usuario se escriben en la app, nunca en el codigo ni en los tests.
+- El navegador de pagos solo abre https y solo llena el numero de cliente en sitios conocidos. No se guardan claves ni se saltan verificaciones.
 - Quitar un pago lo desactiva: deja de pedirse y sus pagos hechos siguen en el saldo.
 - Los pagos pendientes se avisan el ultimo dia del mes, el dia 1 y el dia 2, a las 10:00 salvo que se cambie en Ajustes.
 - Una tarea de prioridad alta sin cambios en 5 dias genera una pregunta, como mucho una vez por semana.
@@ -53,6 +56,8 @@ flutter build apk --release
 ```
 
 El APK queda en `build/app/outputs/flutter-apk/app-release.apk`.
+
+Para probar en el telefono sin tocar los datos reales, `flutter build apk --release -P preview=true` genera "D4G Prueba", que se instala al lado de la app. Para verla en un navegador, `flutter build web -t dev/main_web.dart --no-web-resources-cdn` y servir `build/web`; ahi no hay avisos, llamadas, timer ni comprobantes.
 
 En un clon nuevo, si falta `android/gradlew` (la plantilla de Flutter lo ignora), correr `flutter build apk --debug` una vez para que Flutter regenere el wrapper de Gradle.
 

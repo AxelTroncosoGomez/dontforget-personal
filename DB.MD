@@ -1,6 +1,6 @@
 # Base de datos de D4G
 
-La app guarda sus datos en SQLite, en el archivo privado `d4g.db` del telefono. El esquema vive en `lib/data/services/app_database.dart` y hoy esta en la version 4.
+La app guarda sus datos en SQLite, en el archivo privado `d4g.db` del telefono. El esquema vive en `lib/data/services/app_database.dart` y hoy esta en la version 5.
 
 Este documento separa lo que ya existe de lo que esta propuesto y aun no se implementa.
 
@@ -44,6 +44,12 @@ bills           cuentas fijas: Arriendo, Luz, Youtube y las que se agreguen
   name          texto, unico
   since         texto yyyy-MM, primer mes en que se cobra
   active        0 o 1; una cuenta quitada queda en 0 y conserva sus pagos
+  kind          texto: account (la paga el usuario) o subscription (se cobra sola)
+  pay_url       texto o nulo, sitio https donde se paga
+  client_number texto o nulo, numero de cliente en ese sitio
+  uses_bank     0 o 1, se paga por transferencia
+  method        texto o nulo: credit, debit
+  charge_day    dia de cobro de una suscripcion; 31 pasa al ultimo dia en meses cortos
 
 bill_payments   estado de una cuenta en un mes
   bill_id       entero, apunta a bills.id
@@ -101,6 +107,8 @@ settings        key, value: tema, mes desde el que se controlan los pagos avisos
 - Los dias se guardan como texto `yyyy-MM-dd`, para que un cambio de zona horaria no los mueva.
 - El total de una compra y el saldo no se guardan, se calculan al leer. Un registro del pasado actualiza solo su mes y el saldo.
 - Saldo = suma de `incomes.amount` - suma de `expense_items.cost` - suma de `bill_payments.amount` con `paid = 1`.
+- El estado de un pago no se guarda, se calcula: una cuenta atrasa desde el dia 2 del mes siguiente y una suscripcion pide confirmar desde su dia de cobro.
+- Las estadisticas salen de `bill_payments` con `paid = 1`. Un mes sin fila no es un cero.
 - `expenses.place` guarda el nombre del lugar, no el id de `places`. SQLite no valida las relaciones: al borrar una compra, la app borra tambien sus items.
 - Los comprobantes son copias en la carpeta privada `receipts/`. La base solo guarda sus nombres. Los PDF se copian intactos; las fotos se reducen a 1600 px y calidad 80, salvo que la original pese menos.
 - `Reminders.kt` y `Digest.kt` leen y actualizan `reminders` y `todos`, y leen `bills`, `bill_payments`, `expenses`, `expense_items` y `settings`, para avisar con la app cerrada. Un cambio en esas tablas se hace en los dos lados.
