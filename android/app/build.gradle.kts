@@ -51,6 +51,12 @@ android {
 
     defaultConfig {
         applicationId = "fyi.dont4get"
+        // Installs next to the real app, with its own data.
+        val isPreview = project.hasProperty("preview")
+        if (isPreview) {
+            applicationIdSuffix = ".prueba"
+        }
+        manifestPlaceholders["appLabel"] = if (isPreview) "D4G Prueba" else "D4G"
         minSdk = 29
         targetSdk = 36
         versionCode = flutter.versionCode

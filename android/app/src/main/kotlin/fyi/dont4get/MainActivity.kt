@@ -21,6 +21,7 @@ class MainActivity : FlutterActivity() {
         const val RECEIPTS_CHANNEL = "dontforget/receipts"
         const val CLOCK_CHANNEL = "dontforget/clock"
         const val NOTIFICATIONS_CHANNEL = "dontforget/notifications"
+        const val APPS_CHANNEL = "dontforget/apps"
         const val ROLE_REQUEST_CODE = 1001
         const val RECEIPT_REQUEST_CODE = 1002
         const val NOTIFICATIONS_REQUEST_CODE = 1003
@@ -36,6 +37,13 @@ class MainActivity : FlutterActivity() {
         val messenger = flutterEngine.dartExecutor.binaryMessenger
         MethodChannel(messenger, CALLS_CHANNEL).setMethodCallHandler(::onCallsMethod)
         MethodChannel(messenger, RECEIPTS_CHANNEL).setMethodCallHandler(::onReceiptsMethod)
+        MethodChannel(messenger, APPS_CHANNEL).setMethodCallHandler { call, result ->
+            if (call.method == "openBank") {
+                result.success(BankApp.open(this))
+            } else {
+                result.notImplemented()
+            }
+        }
         val clock = MethodChannel(messenger, CLOCK_CHANNEL)
         clock.setMethodCallHandler(::onClockMethod)
         val listener = { clock.invokeMethod("changed", null) }

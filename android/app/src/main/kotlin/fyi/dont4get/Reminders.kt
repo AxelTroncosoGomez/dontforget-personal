@@ -28,6 +28,7 @@ object Reminders {
     private const val DATABASE = "d4g.db"
     private const val MIN_SCHEMA = 3
     private const val TASKS_SCHEMA = 4
+    const val SUBSCRIPTIONS_SCHEMA = 5
     private const val LAST_DIGEST = "digest_last"
     private const val NOTIFICATION_ID = 20
     private const val SNOOZE_MINUTES = 10L
@@ -221,17 +222,21 @@ object Reminders {
     /** Only hides the question; it comes back in a week if nothing changes. */
     fun keepTask(context: Context, id: Long) = cancel(context, taskTag(id))
 
-    private fun unpaidBills(db: SQLiteDatabase, month: YearMonth): Map<Long, String> =
-        db.rawQuery(
+    /** Subscriptions are left out: they charge themselves and are never overdue. */
+    private fun unpaidBills(db: SQLiteDatabase, month: YearMonth): Map<Long, String> {
+        val accounts = if (db.version < SUBSCRIPTIONS_SCHEMA) "" else "AND b.kind = 'account' "
+        return db.rawQuery(
             "SELECT b.id, b.name FROM bills b LEFT JOIN bill_payments p " +
                 "ON p.bill_id = b.id AND p.month = ? " +
-                "WHERE b.active = 1 AND b.since <= ? AND COALESCE(p.paid, 0) = 0 ORDER BY b.id",
+                "WHERE b.active = 1 AND b.since <= ? AND COALESCE(p.paid, 0) = 0 " +
+                accounts + "ORDER BY b.id",
             arrayOf("$month", "$month"),
         ).use { row ->
             buildMap {
                 while (row.moveToNext()) put(row.getLong(0), row.getString(1))
             }
         }
+    }
 
     /** Removes visible notifications of paid bills and deleted or rescheduled reminders. */
     private fun removeStale(context: Context, db: SQLiteDatabase) {

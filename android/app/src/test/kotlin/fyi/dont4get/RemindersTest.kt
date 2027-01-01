@@ -184,6 +184,23 @@ class RemindersTest {
     }
 
     @Test
+    fun subscriptionsAskToConfirmInsteadOfBeingOverdue() {
+        upgradeDatabase()
+        sql("ALTER TABLE bills ADD COLUMN kind TEXT NOT NULL DEFAULT 'account'")
+        sql("ALTER TABLE bills ADD COLUMN charge_day INTEGER NOT NULL DEFAULT 1")
+        sql("UPDATE bills SET kind = 'subscription', charge_day = 31 WHERE name = 'Spotify'")
+        sql("UPDATE bills SET active = 0 WHERE name = 'Karate'")
+        sql("PRAGMA user_version = 5")
+        sync("2026-12-30T12:00")
+        sync("2026-12-31T10:00")
+        assertEquals("1 pago pendiente\n1 cobro por confirmar", text("Resumen del dia"))
+        assertEquals(listOf("Arriendo", "Resumen del dia"), shown())
+        sql("INSERT INTO bill_payments VALUES (2, '2026-12', 1)")
+        sync("2027-01-02T10:00")
+        assertEquals("1 pago atrasado\n1 pago pendiente", text("Resumen del dia"))
+    }
+
+    @Test
     fun asksOnceAWeekAboutForgottenTasks() {
         upgradeDatabase()
         sql("INSERT INTO settings VALUES ('summary', 'off'), ('bill_alerts', 'off')")

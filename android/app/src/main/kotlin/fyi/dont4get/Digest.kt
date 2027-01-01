@@ -60,6 +60,7 @@ object Digest {
             count(pending, "tarea por hacer", "tareas por hacer"),
             count(late, "pago atrasado", "pagos atrasados"),
             count(due, "pago pendiente", "pagos pendientes"),
+            count(chargesToConfirm(db, today), "cobro por confirmar", "cobros por confirmar"),
             if (spent > 0) {
                 "Compras de ${if (weekly) "los ultimos 7 dias" else "ayer"}: ${formatClp(spent)}"
             } else {
@@ -81,6 +82,32 @@ object Digest {
             .takeWhile { !it.isAfter(current) }
             .partition { today.isAfter(it.plusMonths(1).atDay(1)) }
         return late.sumOf(unpaid).toLong() to due.sumOf(unpaid).toLong()
+    }
+
+    /** Subscriptions already charged that the user has not registered. */
+    private fun chargesToConfirm(db: SQLiteDatabase, today: LocalDate): Long {
+        if (db.version < Reminders.SUBSCRIPTIONS_SCHEMA) {
+            return 0
+        }
+        val paid = db.rawQuery("SELECT bill_id, month FROM bill_payments WHERE paid = 1", null)
+            .use { row ->
+                buildSet { while (row.moveToNext()) add(row.getLong(0) to row.getString(1)) }
+            }
+        return db.rawQuery(
+            "SELECT id, since, charge_day FROM bills WHERE active = 1 AND kind = 'subscription'",
+            null,
+        ).use { row ->
+            var count = 0L
+            while (row.moveToNext()) {
+                count += generateSequence(YearMonth.parse(row.getString(1))) { it.plusMonths(1) }
+                    .takeWhile { !it.isAfter(YearMonth.from(today)) }
+                    .count {
+                        val day = it.atDay(minOf(row.getInt(2), it.lengthOfMonth()))
+                        !day.isAfter(today) && (row.getLong(0) to "$it") !in paid
+                    }
+            }
+            count
+        }
     }
 
     fun formatClp(amount: Long): String = "$" + "%,d".format(Locale.US, amount).replace(',', ' ')
