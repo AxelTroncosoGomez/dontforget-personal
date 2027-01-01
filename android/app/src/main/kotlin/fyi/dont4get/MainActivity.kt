@@ -209,7 +209,7 @@ class MainActivity : FlutterActivity() {
     private fun onNotificationsMethod(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "sync" -> {
-                Reminders.sync(applicationContext)
+                Reminders.sync(applicationContext, fromApp = true)
                 result.success(null)
             }
             "areEnabled" -> result.success(
@@ -217,6 +217,14 @@ class MainActivity : FlutterActivity() {
             )
             "request" -> {
                 requestNotifications()
+                result.success(null)
+            }
+            "background" -> result.success(BackgroundAccess.describe(applicationContext))
+            "openAutostart" -> result.success(BackgroundAccess.openAutostart(this))
+            "requestBattery" -> result.success(BackgroundAccess.requestBattery(this))
+            "openAppDetails" -> result.success(BackgroundAccess.openAppDetails(this))
+            "clearLate" -> {
+                BackgroundAccess.markLate(applicationContext, false)
                 result.success(null)
             }
             "openSettings" -> {

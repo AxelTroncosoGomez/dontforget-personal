@@ -1,7 +1,9 @@
 package fyi.dont4get
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -37,6 +39,15 @@ class ReminderTimesTest {
         assertEquals(at("2027-01-02T10:00"), ReminderTimes.lastBillAlert(at("2027-01-20T08:00"), ten))
         assertEquals(YearMonth.of(2026, 12), ReminderTimes.billMonth(LocalDate.of(2026, 12, 31)))
         assertEquals(YearMonth.of(2026, 12), ReminderTimes.billMonth(LocalDate.of(2027, 1, 2)))
+    }
+
+    @Test
+    fun aReminderIsMissedOnlyIfThePhoneWasOn() {
+        val now = at("2026-12-31T12:00")
+        val boot = at("2026-12-31T08:00")
+        assertTrue(ReminderTimes.wasMissed(at("2026-12-31T11:00"), now, boot))
+        assertFalse(ReminderTimes.wasMissed(at("2026-12-31T11:59"), now, boot))
+        assertFalse(ReminderTimes.wasMissed(at("2026-12-31T07:00"), now, boot))
     }
 
     @Test

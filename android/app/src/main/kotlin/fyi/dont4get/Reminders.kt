@@ -10,11 +10,12 @@ import android.content.Context
 import android.content.Intent
 import android.database.sqlite.SQLiteDatabase
 import android.os.Build
+import android.os.SystemClock
 import android.util.Log
+import java.time.Duration
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.YearMonth
-import java.time.ZoneId
 
 /**
  * Posts due notifications and keeps one system alarm set for the next one.
@@ -23,28 +24,38 @@ import java.time.ZoneId
 object Reminders {
     const val CHANNEL_REMINDERS = "reminders"
     const val CHANNEL_BILLS = "bills"
+    const val CHANNEL_DIGEST = "digest"
     private const val DATABASE = "d4g.db"
     private const val MIN_SCHEMA = 3
+    private const val TASKS_SCHEMA = 4
+    private const val LAST_DIGEST = "digest_last"
     private const val NOTIFICATION_ID = 20
     private const val SNOOZE_MINUTES = 10L
     private const val RETRY_MINUTES = 5L
     private const val LAST_BILL_ALERT = "bill_alerts_last"
     private const val TAG = "D4G"
 
+    private class NextAlarm(val reminder: LocalDateTime?, val other: LocalDateTime?)
+
     var onChanged: (() -> Unit)? = null
 
-    fun sync(context: Context, now: LocalDateTime = LocalDateTime.now()) {
+    /** [fromApp] is true when the user opened the app, instead of an alarm waking it. */
+    fun sync(
+        context: Context,
+        now: LocalDateTime = LocalDateTime.now(),
+        fromApp: Boolean = false,
+    ) {
         createChannels(context)
         val sync = withDatabase(context) { db ->
-            val times = listOfNotNull(
-                deliverReminders(context, db, now),
-                deliverBills(context, db, now),
-            )
+            val reminder = deliverReminders(context, db, now, fromApp)
+            val bill = deliverBills(context, db, now)
+            // After an update, the app upgrades the database when it is opened.
+            val digest = if (db.version < TASKS_SCHEMA) null else deliverDigest(context, db, now)
             removeStale(context, db)
-            times.minOrNull()
+            NextAlarm(reminder, listOfNotNull(bill, digest).minOrNull())
         }
         // A failed read must not leave the user without the next alarm.
-        schedule(context, sync.getOrElse { now.plusMinutes(RETRY_MINUTES) })
+        schedule(context, sync.getOrElse { NextAlarm(null, now.plusMinutes(RETRY_MINUTES)) })
         onChanged?.invoke()
     }
 
@@ -75,7 +86,9 @@ object Reminders {
         context: Context,
         db: SQLiteDatabase,
         now: LocalDateTime,
+        fromApp: Boolean,
     ): LocalDateTime? {
+        val bootedAt = now.minus(Duration.ofMillis(SystemClock.elapsedRealtime()))
         val upcoming = mutableListOf<LocalDateTime>()
         db.rawQuery(
             "SELECT id, text, due, repeat, day, state, snoozed_until FROM reminders " +
@@ -108,6 +121,13 @@ object Reminders {
                 if (changes.size() > 0) {
                     db.update("reminders", changes, "id = ?", arrayOf("$id"))
                     postReminder(context, id, row.getString(1))
+                    val expected = listOfNotNull(
+                        snoozed?.takeUnless { it.isAfter(now) },
+                        due.takeIf { pending && !it.isAfter(now) },
+                    ).max()
+                    if (fromApp && ReminderTimes.wasMissed(expected, now, bootedAt)) {
+                        BackgroundAccess.markLate(context, true)
+                    }
                 }
             }
         }
@@ -142,6 +162,65 @@ object Reminders {
         return if (enabled) ReminderTimes.nextBillAlert(now, time) else null
     }
 
+    private fun deliverDigest(
+        context: Context,
+        db: SQLiteDatabase,
+        now: LocalDateTime,
+    ): LocalDateTime? {
+        val summary = setting(db, "summary") ?: "daily"
+        val weekly = summary == "weekly"
+        val asksTasks = setting(db, "stale_tasks") != "off"
+        val time = LocalTime.parse(setting(db, "digest_time") ?: "09:00")
+        val last = setting(db, LAST_DIGEST)?.let(ReminderTimes::parse)
+        fun isDue(onMondays: Boolean) =
+            last != null && ReminderTimes.lastDigest(now, time, onMondays).isAfter(last)
+        if (summary != "off" && isDue(weekly)) {
+            val text = Digest.summary(db, now.toLocalDate(), weekly) { unpaidBills(db, it).size }
+            if (text != null) {
+                val title = if (weekly) "Resumen de la semana" else "Resumen del dia"
+                post(
+                    context,
+                    "summary",
+                    builder(context, CHANNEL_DIGEST, title, "home")
+                        .setContentText(text.replace("\n", ", "))
+                        .setStyle(Notification.BigTextStyle().bigText(text)),
+                )
+            }
+        }
+        if (asksTasks && isDue(false)) {
+            for ((id, title) in Digest.forgottenTasks(db, now)) {
+                postTask(context, id, title)
+                db.execSQL(
+                    "UPDATE todos SET reminded_at = ? WHERE id = ?",
+                    arrayOf(Digest.millis(now), id),
+                )
+            }
+        }
+        db.execSQL(
+            "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)",
+            arrayOf(LAST_DIGEST, ReminderTimes.format(now)),
+        )
+        return when {
+            asksTasks || summary == "daily" -> ReminderTimes.nextDigest(now, time, false)
+            weekly -> ReminderTimes.nextDigest(now, time, true)
+            else -> null
+        }
+    }
+
+    fun completeTask(context: Context, id: Long) {
+        withDatabase(context) { db ->
+            db.execSQL(
+                "UPDATE todos SET completed = 1, started = 0, updated_at = ? WHERE id = ?",
+                arrayOf(System.currentTimeMillis(), id),
+            )
+        }
+        keepTask(context, id)
+        onChanged?.invoke()
+    }
+
+    /** Only hides the question; it comes back in a week if nothing changes. */
+    fun keepTask(context: Context, id: Long) = cancel(context, taskTag(id))
+
     private fun unpaidBills(db: SQLiteDatabase, month: YearMonth): Map<Long, String> =
         db.rawQuery(
             "SELECT b.id, b.name FROM bills b LEFT JOIN bill_payments p " +
@@ -164,6 +243,10 @@ object Reminders {
                     "SELECT 1 FROM reminders WHERE id = ? AND (state != 'pending' OR repeat != 'none')",
                     arrayOf(parts[1]),
                 ).use { it.count == 0 }
+                "task" -> db.rawQuery(
+                    "SELECT 1 FROM todos WHERE id = ? AND completed = 0",
+                    arrayOf(parts[1]),
+                ).use { it.count == 0 }
                 else -> false
             }
             if (stale) {
@@ -172,8 +255,8 @@ object Reminders {
         }
     }
 
-    private fun postReminder(context: Context, id: Long, text: String) {
-        fun action(name: String, label: String) = Notification.Action.Builder(
+    private fun action(context: Context, name: String, id: Long, label: String) =
+        Notification.Action.Builder(
             null,
             label,
             PendingIntent.getBroadcast(
@@ -185,14 +268,26 @@ object Reminders {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             ),
         ).build()
+
+    private fun postTask(context: Context, id: Long, title: String) = post(
+        context,
+        taskTag(id),
+        builder(context, CHANNEL_DIGEST, "¿Sigue pendiente?", "todo")
+            .setContentText(title)
+            .setStyle(Notification.BigTextStyle().bigText(title))
+            .addAction(action(context, ReminderReceiver.ACTION_TASK_KEEP, id, "Si, sigue"))
+            .addAction(action(context, ReminderReceiver.ACTION_TASK_DONE, id, "Hecha")),
+    )
+
+    private fun postReminder(context: Context, id: Long, text: String) {
         post(
             context,
             reminderTag(id),
             builder(context, CHANNEL_REMINDERS, "Recordatorio", "reminders")
                 .setContentText(text)
                 .setStyle(Notification.BigTextStyle().bigText(text))
-                .addAction(action(ReminderReceiver.ACTION_DONE, "Listo"))
-                .addAction(action(ReminderReceiver.ACTION_SNOOZE, "En 10 min")),
+                .addAction(action(context, ReminderReceiver.ACTION_DONE, id, "Listo"))
+                .addAction(action(context, ReminderReceiver.ACTION_SNOOZE, id, "En 10 min")),
         )
     }
 
@@ -218,12 +313,15 @@ object Reminders {
 
     private fun reminderTag(id: Long) = "reminder/$id"
 
+    private fun taskTag(id: Long) = "task/$id"
+
     private fun billTag(id: Long, month: YearMonth) = "bill/$id/$month"
 
     private fun manager(context: Context): NotificationManager =
         context.getSystemService(NotificationManager::class.java)
 
-    private fun schedule(context: Context, next: LocalDateTime?) {
+    private fun schedule(context: Context, alarm: NextAlarm?) {
+        val next = listOfNotNull(alarm?.reminder, alarm?.other).minOrNull()
         val alarms = context.getSystemService(AlarmManager::class.java)
         val fire = PendingIntent.getBroadcast(
             context,
@@ -235,8 +333,12 @@ object Reminders {
             alarms.cancel(fire)
             return
         }
-        val at = next.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarms.canScheduleExactAlarms()) {
+        val at = Digest.millis(next)
+        if (next == alarm?.reminder) {
+            // The strongest alarm there is: battery saving does not delay it.
+            val open = OpenRequest.pendingIntent(context, "reminders")
+            alarms.setAlarmClock(AlarmManager.AlarmClockInfo(at, open), fire)
+        } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarms.canScheduleExactAlarms()) {
             alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, fire)
         } else {
             alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, fire)
@@ -244,13 +346,22 @@ object Reminders {
     }
 
     private fun createChannels(context: Context) {
-        fun channel(id: String, name: String) =
-            NotificationChannel(id, name, NotificationManager.IMPORTANCE_HIGH)
+        fun channel(
+            id: String,
+            name: String,
+            importance: Int = NotificationManager.IMPORTANCE_HIGH,
+        ) =
+            NotificationChannel(id, name, importance)
                 .apply { enableVibration(true) }
         manager(context).createNotificationChannels(
             listOf(
                 channel(CHANNEL_REMINDERS, "Recordatorios"),
                 channel(CHANNEL_BILLS, "Pagos del mes"),
+                channel(
+                    CHANNEL_DIGEST,
+                    "Resumen y tareas olvidadas",
+                    NotificationManager.IMPORTANCE_DEFAULT,
+                ),
             )
         )
     }

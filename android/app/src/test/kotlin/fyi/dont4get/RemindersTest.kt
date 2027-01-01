@@ -118,6 +118,92 @@ class RemindersTest {
     }
 
     @Test
+    fun remindersUseAnAlarmThatBatterySavingCannotDelay() {
+        val alarms = app.getSystemService(AlarmManager::class.java)
+        sync("2026-12-19T09:00")
+        assertNull(alarms.nextAlarmClock)
+        sql("INSERT INTO reminders VALUES (1, 'Dentista', '2026-12-20T09:00:00', 'none', 20, 'pending', NULL)")
+        sync("2026-12-19T09:00")
+        val at = alarms.nextAlarmClock!!.triggerTime
+        assertEquals(nextAlarm(), LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(at), ZoneId.systemDefault()))
+    }
+
+    private fun upgradeDatabase() {
+        sql("CREATE TABLE todos (id INTEGER PRIMARY KEY, title TEXT, completed INTEGER, " +
+            "updated_at INTEGER, started INTEGER, priority TEXT, reminded_at INTEGER)")
+        sql("CREATE TABLE expenses (id INTEGER PRIMARY KEY, date TEXT)")
+        sql("CREATE TABLE expense_items (expense_id INTEGER, cost INTEGER)")
+        sql("PRAGMA user_version = 4")
+    }
+
+    private fun addTask(id: Int, title: String, changed: String, priority: String = "high") =
+        sql("INSERT INTO todos VALUES ($id, '$title', 0, " +
+            "${Digest.millis(LocalDateTime.parse(changed))}, 0, '$priority', NULL)")
+
+    private fun text(title: String): String? =
+        app.getSystemService(NotificationManager::class.java).activeNotifications
+            .map { it.notification.extras }
+            .firstOrNull { it.getString("android.title") == title }
+            ?.getCharSequence("android.bigText")?.toString()
+
+    @Test
+    fun theDailySummaryTellsWhatIsPending() {
+        upgradeDatabase()
+        addTask(1, "Comprar pan", "2026-12-20T09:00", "normal")
+        sql("INSERT INTO reminders VALUES (1, 'Dentista', '2026-12-21T18:00:00', 'none', 21, 'pending', NULL)")
+        sql("INSERT INTO expenses VALUES (1, '2026-12-20'), (2, '2026-12-21'), (3, '2026-12-19')")
+        sql("INSERT INTO expense_items VALUES (1, 45000), (1, 200), (2, 7), (3, 9)")
+        sync("2026-12-20T12:00")
+        assertEquals(LocalDateTime.parse("2026-12-21T09:00"), nextAlarm())
+        sync("2026-12-21T09:00")
+        assertEquals(
+            "1 recordatorio hoy\n1 tarea por hacer\n2 pagos pendientes\nCompras de ayer: $45 200",
+            text("Resumen del dia"),
+        )
+    }
+
+    @Test
+    fun theWeeklySummaryGoesOutOnMondays() {
+        upgradeDatabase()
+        sql("INSERT INTO settings VALUES ('summary', 'weekly'), ('stale_tasks', 'off'), ('bill_alerts', 'off')")
+        sync("2026-12-16T12:00")
+        assertEquals(LocalDateTime.parse("2026-12-21T09:00"), nextAlarm())
+        sync("2026-12-18T09:00")
+        assertEquals(emptyList<String>(), shown())
+        sync("2026-12-21T09:00")
+        assertEquals(listOf("Resumen de la semana"), shown())
+    }
+
+    @Test
+    fun billsPastTheirDueDateAreOverdueInTheSummary() {
+        upgradeDatabase()
+        sql("INSERT INTO settings VALUES ('bill_alerts', 'off')")
+        sync("2027-01-02T08:00")
+        sync("2027-01-02T09:00")
+        assertEquals("2 pagos atrasados\n3 pagos pendientes", text("Resumen del dia"))
+    }
+
+    @Test
+    fun asksOnceAWeekAboutForgottenTasks() {
+        upgradeDatabase()
+        sql("INSERT INTO settings VALUES ('summary', 'off'), ('bill_alerts', 'off')")
+        addTask(1, "Renovar carnet", "2026-12-10T09:00")
+        addTask(2, "Reciente", "2026-12-19T09:00")
+        addTask(3, "Sin apuro", "2026-12-01T09:00", "normal")
+        sync("2026-12-19T12:00")
+        sync("2026-12-20T09:00")
+        assertEquals(listOf("¿Sigue pendiente?"), shown())
+        assertEquals("Renovar carnet", text("¿Sigue pendiente?"))
+        Reminders.keepTask(app, 1)
+        sync("2026-12-21T09:00")
+        assertEquals(emptyList<String>(), shown())
+        sync("2026-12-27T09:00")
+        Reminders.completeTask(app, 1)
+        assertEquals("1", value("SELECT completed FROM todos WHERE id = 1"))
+        assertEquals("Reciente", text("¿Sigue pendiente?"))
+    }
+
+    @Test
     fun billAlertsCanBeTurnedOff() {
         sql("INSERT INTO settings VALUES ('bill_alerts', 'off')")
         sync("2026-12-30T12:00")

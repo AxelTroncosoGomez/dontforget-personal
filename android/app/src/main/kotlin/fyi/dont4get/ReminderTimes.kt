@@ -1,5 +1,6 @@
 package fyi.dont4get
 
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -8,6 +9,7 @@ import java.time.format.DateTimeFormatter
 
 /** Calendar rules for reminders and monthly payment alerts. */
 object ReminderTimes {
+    private const val LATE_MINUTES = 2L
     private val stored = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss")
 
     fun parse(text: String): LocalDateTime = LocalDateTime.parse(text, stored)
@@ -34,6 +36,10 @@ object ReminderTimes {
         return next
     }
 
+    /** True when the phone was on at [expected] and the notification still did not go out. */
+    fun wasMissed(expected: LocalDateTime, now: LocalDateTime, bootedAt: LocalDateTime): Boolean =
+        expected.isBefore(now.minusMinutes(LATE_MINUTES)) && expected.isAfter(bootedAt)
+
     /** Alerts go out on the last day of a month and on days 1 and 2 of the next. */
     private fun isAlertDay(date: LocalDate): Boolean =
         date.dayOfMonth <= 2 || date.dayOfMonth == date.lengthOfMonth()
@@ -47,6 +53,18 @@ object ReminderTimes {
     fun lastBillAlert(now: LocalDateTime, time: LocalTime): LocalDateTime =
         generateSequence(now.toLocalDate()) { it.minusDays(1) }
             .filter(::isAlertDay)
+            .map { it.atTime(time) }
+            .first { !it.isAfter(now) }
+
+    fun nextDigest(now: LocalDateTime, time: LocalTime, onMondays: Boolean): LocalDateTime =
+        generateSequence(now.toLocalDate()) { it.plusDays(1) }
+            .filter { !onMondays || it.dayOfWeek == DayOfWeek.MONDAY }
+            .map { it.atTime(time) }
+            .first { it.isAfter(now) }
+
+    fun lastDigest(now: LocalDateTime, time: LocalTime, onMondays: Boolean): LocalDateTime =
+        generateSequence(now.toLocalDate()) { it.minusDays(1) }
+            .filter { !onMondays || it.dayOfWeek == DayOfWeek.MONDAY }
             .map { it.atTime(time) }
             .first { !it.isAfter(now) }
 
