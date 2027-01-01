@@ -116,10 +116,36 @@ void main() {
       'Spotify',
       'Karate',
     ]);
+    expect(all.first.setup.payUrl?.host, 'backoffice.assetplan.cl');
+    expect(all.first.lastAmount, 450000);
+    expect(all.map((bill) => bill.setup.isSubscription), [
+      false,
+      false,
+      true,
+      true,
+      true,
+    ]);
     // Only the bill that already existed can be overdue.
     expect((await bills.getUnpaidBefore(january)).map((bill) => bill.name), [
       'Luz',
     ]);
+  });
+
+  test('una suscripcion nunca atrasa y pide confirmar', () async {
+    const setup = BillSetup(
+      name: 'Nube',
+      kind: BillKind.subscription,
+      method: PayMethod.debit,
+      chargeDay: 31,
+    );
+    await bills.add(setup, january);
+    final bill = (await bills.getMonth(const Month(2027, 2))).last;
+    expect(bill.setup.method, PayMethod.debit);
+    expect(bill.dueDate, DateTime(2027, 2, 28));
+    expect(bill.statusOn(DateTime(2027, 2, 27)), BillStatus.scheduled);
+    expect(bill.statusOn(DateTime(2027, 2, 28)), BillStatus.toConfirm);
+    expect(bill.statusOn(DateTime(2027, 6, 1)), BillStatus.toConfirm);
+    expect(bill.lastAmount, isNull);
   });
 
   test('un dia 1 el pago del mes anterior aun cuenta', () async {
@@ -143,13 +169,22 @@ void main() {
   test(
     'un pago nuevo no nace atrasado y al quitarlo queda su historia',
     () async {
-      expect(await bills.add('Gimnasio', january), isTrue);
-      expect(await bills.add(' gimnasio', january), isFalse);
+      expect(
+        await bills.add(const BillSetup(name: 'Gimnasio'), january),
+        isTrue,
+      );
+      expect(
+        await bills.add(const BillSetup(name: ' gimnasio'), january),
+        isFalse,
+      );
       final unpaid = await bills.getUnpaidBefore(january);
       expect(unpaid.map((bill) => bill.name), isNot(contains('Gimnasio')));
 
       final gym = (await bills.getMonth(january)).last;
-      expect(await bills.rename(gym.id, 'Luz'), isFalse);
+      expect(
+        await bills.configure(gym.id, const BillSetup(name: 'Luz')),
+        isFalse,
+      );
       await bills.save(
         gym.copyWith(
           paid: true,
@@ -164,7 +199,13 @@ void main() {
       expect(february.map((bill) => bill.name), isNot(contains('Gimnasio')));
       expect(await ledger.balance(), -20000);
 
-      expect(await bills.add('Gimnasio', const Month(2027, 2)), isTrue);
+      expect(
+        await bills.add(
+          const BillSetup(name: 'Gimnasio'),
+          const Month(2027, 2),
+        ),
+        isTrue,
+      );
       expect((await bills.getMonth(const Month(2027, 2))).last.id, gym.id);
     },
   );

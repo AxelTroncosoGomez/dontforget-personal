@@ -1,4 +1,7 @@
 import 'package:dont4get/domain/models/ledger.dart';
+import 'package:dont4get/domain/models/month.dart';
+import 'package:dont4get/ui/core/format/dates.dart';
+import 'package:dont4get/ui/core/widgets/month_chart.dart';
 import 'package:dont4get/ui/features/shell/section.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -192,8 +195,32 @@ void main() {
     for (final section in Section.values) {
       await app.open(section.label);
     }
+    final bills = app.services.bills;
+    final rent = (await bills.getMonth(Month.of(DateTime.now()))).first;
+    await bills.save(
+      rent.copyWith(
+        paid: true,
+        amount: 1450000,
+        paidOn: DateTime.now(),
+        receipt: null,
+      ),
+    );
     await app.open('Pagos del mes');
+    await app.tapText('Ver estadisticas');
+    expect(find.byType(MonthChart), findsOneWidget);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Internet Hogar'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     await app.tapText('Internet Hogar');
+    await tester.tap(find.byTooltip('Editar pago'));
+    await tester.pumpAndSettle();
+    await app.tapText('Suscripcion');
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
     await app.open('Gastos globales');
@@ -299,18 +326,18 @@ void main() {
       );
       await app.tapText('Agregar pago');
       await app.enter('Nombre', name);
-      await app.tapText('Agregar');
+      await app.tapText('Guardar');
     }
 
     await addBill('Gimnasio');
     expect(find.text('Gimnasio'), findsOneWidget);
     await addBill('gimnasio');
-    expect(find.text('Ya tienes un pago con ese nombre.'), findsOneWidget);
-    await tester.pump(const Duration(seconds: 5));
+    expect(find.text('Ya tienes un pago con ese nombre'), findsOneWidget);
+    await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
 
     await app.tapText('Gimnasio');
-    await tester.tap(find.byTooltip('Cambiar nombre'));
+    await tester.tap(find.byTooltip('Editar pago'));
     await tester.pumpAndSettle();
     await app.enter('Nombre', 'Piscina');
     await app.tapText('Guardar');
@@ -503,5 +530,84 @@ void main() {
     expect(find.text('Hora del resumen'), findsOneWidget);
     await app.tapText('Nunca');
     expect(find.text('Hora del resumen'), findsNothing);
+  });
+
+  testWidgets('cada cuenta abre su forma de pago', (tester) async {
+    final app = AppHarness(tester);
+    await app.start();
+    await app.open('Pagos del mes');
+    await app.tapText('Arriendo');
+    await app.tapText('Ir a pagar Arriendo');
+    expect(app.openedPayments, [
+      'Arriendo https://backoffice.assetplan.cl/login',
+    ]);
+    await tester.tap(find.byTooltip('Editar pago'));
+    await tester.pumpAndSettle();
+    await app.enter('Enlace de pago (opcional)', 'http://inseguro.cl');
+    await app.tapText('Guardar');
+    expect(find.text('Debe ser una direccion https'), findsOneWidget);
+    await app.enter('Enlace de pago (opcional)', 'pagos.cl/arriendo');
+    await app.tapText('Guardar');
+    await app.tapText('Ir a pagar Arriendo');
+    expect(app.openedPayments.last, 'Arriendo https://pagos.cl/arriendo');
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+
+    await app.tapText('Gastos Comunes');
+    expect(find.textContaining('Ir a pagar'), findsNothing);
+    await app.tapText('Abrir Mi Banco');
+    expect(app.bankOpened, 1);
+  });
+
+  testWidgets('una suscripcion se confirma con un toque y va al grafico', (
+    tester,
+  ) async {
+    final app = AppHarness(tester);
+    await app.start();
+    final bills = app.services.bills;
+    final month = Month.of(DateTime.now());
+    final last = (await bills.getMonth(
+      month.previous,
+    )).firstWhere((bill) => bill.name == 'Spotify');
+    await bills.save(
+      last.copyWith(
+        paid: true,
+        amount: 5900,
+        paidOn: last.dueDate,
+        receipt: null,
+      ),
+    );
+    await app.open('Pagos del mes');
+    await tester.scrollUntilVisible(
+      find.text('Confirmar'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Suscripciones'), findsOneWidget);
+    expect(find.text(r'¿Se cobro $5 900?'), findsOneWidget);
+    await app.tapText('Confirmar');
+    expect(find.text('Confirmar'), findsNothing);
+    final saved = (await bills.getMonth(
+      month,
+    )).firstWhere((bill) => bill.name == 'Spotify');
+    expect(saved.amount, 5900);
+    expect(saved.paidOn, saved.dueDate);
+
+    await tester.scrollUntilVisible(
+      find.text('Ver estadisticas'),
+      -200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await app.tapText('Ver estadisticas');
+    expect(find.byType(MonthChart), findsOneWidget);
+    expect(find.text('${month.label}, mes en curso'), findsOneWidget);
+    await tester.tapAt(
+      tester.getTopLeft(find.byType(MonthChart)) + const Offset(60, 80),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('${month.label}, mes en curso'), findsNothing);
+    await app.tapText('Cuentas');
+    expect(find.text('Sin pagos registrados en este periodo'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

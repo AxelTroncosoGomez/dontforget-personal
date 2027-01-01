@@ -6,11 +6,13 @@ import 'data/repositories/search_repository.dart';
 import 'data/repositories/settings_repository.dart';
 import 'data/repositories/todo_repository.dart';
 import 'data/services/app_database.dart';
+import 'data/services/bank_app.dart';
 import 'data/services/call_blocking.dart';
 import 'data/services/clock_service.dart';
 import 'data/services/notification_service.dart';
 import 'data/services/receipt_store.dart';
 import 'ui/core/theme/theme_controller.dart';
+import 'ui/features/bills/payment_browser.dart';
 
 /// Everything the UI depends on. Tests replace individual pieces.
 class AppServices {
@@ -22,6 +24,7 @@ class AppServices {
     LedgerRepository? ledger,
     ClockService? clock,
     ReceiptStore? receipts,
+    PaymentBrowser paymentBrowser = const PaymentBrowser(),
   }) : this._(
          database ?? AppDatabase(),
          callBlocking,
@@ -30,6 +33,7 @@ class AppServices {
          ledger,
          clock,
          receipts,
+         paymentBrowser,
        );
 
   AppServices._(
@@ -40,6 +44,7 @@ class AppServices {
     LedgerRepository? ledger,
     ClockService? clock,
     ReceiptStore? receipts,
+    this.paymentBrowser,
   ) : callBlocking = callBlocking ?? CallBlocking(),
       todos = todos ?? TodoRepository(database),
       bills = bills ?? BillsRepository(database),
@@ -59,6 +64,8 @@ class AppServices {
   final LedgerRepository ledger;
   final ClockService clock;
   final ReceiptStore receipts;
+  final PaymentBrowser paymentBrowser;
+  final BankApp bankApp = const BankApp();
   final NotesRepository notes;
   final RemindersRepository reminders;
   final SearchRepository search;

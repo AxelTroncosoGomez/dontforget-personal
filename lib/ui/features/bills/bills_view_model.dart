@@ -33,6 +33,19 @@ class BillsViewModel extends ChangeNotifier {
 
   BillStatus statusOf(Bill bill) => bill.statusOn(today);
 
+  List<Bill> ofKind(BillKind kind) =>
+      bills.where((bill) => bill.setup.kind == kind).toList();
+
+  /// Bills of earlier months with [status].
+  int earlierCount(BillStatus status) =>
+      earlierUnpaid.where((bill) => statusOf(bill) == status).length;
+
+  int get chargesToConfirm => {...earlierUnpaid, ...bills}
+      .where((bill) => statusOf(bill) == BillStatus.toConfirm)
+      .map((bill) => (bill.id, bill.month))
+      .toSet()
+      .length;
+
   int get paidCount => bills.where((bill) => bill.paid).length;
 
   int get paidTotal => bills
@@ -72,16 +85,26 @@ class BillsViewModel extends ChangeNotifier {
     await _refresh();
   }
 
-  Future<bool> add(String name) async {
-    final added = await _repository.add(name, Month.of(today));
+  /// Registers a charge with the price of the last one.
+  Future<void> confirm(Bill bill) => save(
+    bill.copyWith(
+      paid: true,
+      amount: bill.lastAmount,
+      paidOn: bill.dueDate,
+      receipt: bill.receipt,
+    ),
+  );
+
+  Future<bool> add(BillSetup setup) async {
+    final added = await _repository.add(setup, Month.of(today));
     await _refresh();
     return added;
   }
 
-  Future<bool> rename(Bill bill, String name) async {
-    final renamed = await _repository.rename(bill.id, name);
+  Future<bool> configure(Bill bill, BillSetup setup) async {
+    final saved = await _repository.configure(bill.id, setup);
     await _refresh();
-    return renamed;
+    return saved;
   }
 
   Future<void> remove(Bill bill) async {

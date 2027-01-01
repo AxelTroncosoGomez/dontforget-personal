@@ -13,7 +13,7 @@ class SettingsPage extends StatefulWidget {
     required this.onOpenReminderSetup,
   });
 
-  static const version = '1.5.0';
+  static const version = '1.6.0';
 
   final SettingsViewModel viewModel;
   final VoidCallback onOpenReminderSetup;

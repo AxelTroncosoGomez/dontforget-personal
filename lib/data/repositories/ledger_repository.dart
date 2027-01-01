@@ -25,6 +25,18 @@ class LedgerRepository {
     return rows.single['balance']! as int;
   }
 
+  Future<Map<Month, int>> monthlyIncome() async {
+    final db = await _database.open();
+    final rows = await db.rawQuery('''
+      SELECT substr(date, 1, 7) AS month, SUM(amount) AS total
+      FROM ${AppDatabase.incomesTable} GROUP BY 1
+    ''');
+    return {
+      for (final row in rows)
+        Month.parse(row['month']! as String): row['total']! as int,
+    };
+  }
+
   /// Movements dated within [month], newest first.
   Future<List<LedgerEntry>> getMonth(Month month) async {
     final db = await _database.open();
@@ -49,7 +61,7 @@ class LedgerRepository {
       ORDER BY i.id
       ''', range);
     final payments = await db.rawQuery('''
-      SELECT b.id, b.name, b.since, p.month, p.paid, p.amount, p.paid_on,
+      SELECT b.*, p.month, p.paid, p.amount, p.paid_on,
              p.receipt_file, p.receipt_name
       FROM ${AppDatabase.billPaymentsTable} p
       JOIN ${AppDatabase.billsTable} b ON b.id = p.bill_id

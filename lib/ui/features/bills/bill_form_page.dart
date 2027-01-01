@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../data/services/bank_app.dart';
 import '../../../data/services/receipt_store.dart';
 import '../../../domain/models/bill.dart';
 import '../../core/format/dates.dart';
@@ -9,6 +10,8 @@ import '../../core/widgets/dialogs.dart';
 import '../../core/widgets/form_action_bar.dart';
 import '../../core/widgets/form_fields.dart';
 import '../../core/widgets/receipt_field.dart';
+import 'bill_setup_page.dart';
+import 'payment_browser.dart';
 
 class BillFormPage extends StatefulWidget {
   const BillFormPage({
@@ -16,8 +19,10 @@ class BillFormPage extends StatefulWidget {
     required this.bill,
     required this.receiptStore,
     required this.onSave,
-    this.onRename,
+    this.onConfigure,
     this.onRemove,
+    this.paymentBrowser,
+    this.bankApp,
   });
 
   final Bill bill;
@@ -25,8 +30,12 @@ class BillFormPage extends StatefulWidget {
   final Future<void> Function(Bill bill) onSave;
 
   /// Returns false when the name is taken.
-  final Future<bool> Function(Bill bill, String name)? onRename;
+  final Future<bool> Function(Bill bill, BillSetup setup)? onConfigure;
   final Future<void> Function(Bill bill)? onRemove;
+
+  /// Without it, the bill can only be registered.
+  final PaymentBrowser? paymentBrowser;
+  final BankApp? bankApp;
 
   @override
   State<BillFormPage> createState() => _BillFormPageState();
@@ -34,17 +43,34 @@ class BillFormPage extends StatefulWidget {
 
 class _BillFormPageState extends State<BillFormPage> {
   late final _amount = TextEditingController(
-    text: widget.bill.amount == null
-        ? ''
-        : groupThousands('${widget.bill.amount}'),
+    text: switch (widget.bill.amount ?? _expectedAmount) {
+      null => '',
+      final amount => groupThousands('$amount'),
+    },
   );
+
+  /// A subscription usually costs the same as last time.
+  int? get _expectedAmount =>
+      widget.bill.setup.isSubscription ? widget.bill.lastAmount : null;
+
   late final _receipt = ReceiptDraft(widget.receiptStore, widget.bill.receipt);
   // Opening an unpaid bill is nearly always to register its payment.
   bool _paid = true;
-  late DateTime _paidOn = widget.bill.paidOn ?? DateTime.now();
+  late DateTime _paidOn = widget.bill.paidOn ?? _defaultPaidOn;
+
+  // Old months filled in later belong to their own date, not to today.
+  DateTime get _defaultPaidOn {
+    final today = DateTime.now();
+    final bill = widget.bill;
+    final usesDueDate =
+        bill.setup.isSubscription ||
+        bill.statusOn(today) == BillStatus.untracked;
+    return usesDueDate && bill.dueDate.isBefore(today) ? bill.dueDate : today;
+  }
+
   String? _amountError;
   bool _saving = false;
-  late String _name = widget.bill.name;
+  late Bill _bill = widget.bill;
 
   @override
   void dispose() {
@@ -82,38 +108,33 @@ class _BillFormPageState extends State<BillFormPage> {
     }
   }
 
-  Future<void> _rename() async {
-    final name = await askName(
+  Future<void> _edit() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final setup = await Navigator.push(
       context,
-      title: 'Cambiar nombre',
-      label: 'Nombre',
-      action: 'Guardar',
-      initial: _name,
+      MaterialPageRoute<BillSetup>(
+        builder: (_) => BillSetupPage(
+          initial: _bill.setup,
+          onSave: (setup) => widget.onConfigure!(widget.bill, setup),
+        ),
+      ),
     );
-    if (name == null) {
-      return;
+    if (setup != null && mounted) {
+      setState(() => _bill = _bill.withSetup(setup));
     }
-    var message = 'No se pudo cambiar el nombre.';
-    try {
-      if (await widget.onRename!(widget.bill, name)) {
-        if (mounted) {
-          setState(() => _name = name);
-        }
-        return;
-      }
-      message = 'Ya tienes un pago con ese nombre.';
-    } catch (error) {
-      debugPrint('could not rename the bill: $error');
-    }
-    if (mounted) {
-      showMessage(context, message);
+  }
+
+  Future<void> _openBank() async {
+    final opened = await widget.bankApp!.open();
+    if (!opened && mounted) {
+      showMessage(context, 'No se pudo abrir ${BankApp.name}.');
     }
   }
 
   Future<void> _remove() async {
     final confirmed = await confirmDelete(
       context,
-      title: 'Quitar $_name',
+      title: 'Quitar ${_bill.name}',
       message: 'No se pedira mas. Los pagos ya hechos se conservan.',
       action: 'Quitar',
     );
@@ -136,15 +157,17 @@ class _BillFormPageState extends State<BillFormPage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final bill = widget.bill;
+    final bill = _bill;
+    final setup = bill.setup;
+    final isSubscription = setup.isSubscription;
     return Scaffold(
       appBar: AppBar(
-        title: Text(_name),
+        title: Text(_bill.name),
         actions: [
-          if (widget.onRename != null)
+          if (widget.onConfigure != null)
             IconButton(
-              tooltip: 'Cambiar nombre',
-              onPressed: _rename,
+              tooltip: 'Editar pago',
+              onPressed: _edit,
               icon: const Icon(Icons.edit_outlined),
             ),
           if (widget.onRemove != null)
@@ -163,11 +186,36 @@ class _BillFormPageState extends State<BillFormPage> {
             Text(bill.month.label, style: theme.textTheme.titleMedium),
             const SizedBox(height: 4),
             Text(
-              'Vence el ${bill.dueDate.dayAndMonth}',
+              isSubscription
+                  ? 'Se cobra el ${bill.dueDate.dayAndMonth}'
+                        '${setup.method == null ? '' : ', ${setup.method!.label.toLowerCase()}'}'
+                  : 'Vence el ${bill.dueDate.dayAndMonth}',
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
             ),
+            if (widget.paymentBrowser != null &&
+                !isSubscription &&
+                setup.payUrl != null) ...[
+              const SizedBox(height: 16),
+              OutlinedButton.icon(
+                onPressed: () {
+                  FocusManager.instance.primaryFocus?.unfocus();
+                  widget.paymentBrowser!.open(context, setup);
+                },
+                icon: const Icon(Icons.open_in_browser),
+                label: Text('Ir a pagar ${_bill.name}'),
+              ),
+            ],
+            if (widget.bankApp != null &&
+                (isSubscription || setup.usesBank)) ...[
+              const SizedBox(height: 16),
+              OutlinedButton.icon(
+                onPressed: _openBank,
+                icon: const Icon(Icons.account_balance_outlined),
+                label: const Text('Abrir ${BankApp.name}'),
+              ),
+            ],
             const SizedBox(height: 16),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
@@ -183,7 +231,7 @@ class _BillFormPageState extends State<BillFormPage> {
             MoneyField(
               controller: _amount,
               label: _paid ? 'Monto pagado' : 'Monto por pagar',
-              autofocus: bill.amount == null,
+              autofocus: _amount.text.isEmpty,
               errorText: _amountError,
               onChanged: (_) {
                 if (_amountError != null) {

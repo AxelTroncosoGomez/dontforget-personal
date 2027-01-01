@@ -2,7 +2,9 @@ import 'dart:io';
 
 import 'package:dont4get/app_services.dart';
 import 'package:dont4get/data/services/app_database.dart';
+import 'package:dont4get/domain/models/bill.dart';
 import 'package:dont4get/main.dart';
+import 'package:dont4get/ui/features/bills/payment_browser.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -28,7 +30,11 @@ class AppHarness {
     factory: databaseFactoryFfiNoIsolate,
     path: inMemoryDatabasePath,
   );
-  late final services = AppServices(database: _database);
+  late final services = AppServices(
+    database: _database,
+    paymentBrowser: _FakeBrowser(openedPayments),
+  );
+  final openedPayments = <String>[];
 
   bool roleHeld = false;
   List<dynamic> rules = [
@@ -39,6 +45,7 @@ class AppHarness {
   String? openRequest;
   bool notificationsEnabled = true;
   int syncs = 0;
+  int bankOpened = 0;
   Map<String, Object?> background = {};
   final openedSettings = <String>[];
   final deletedReceipts = <Object?>[];
@@ -52,6 +59,10 @@ class AppHarness {
     _mock('dontforget/clock', _onClock);
     _mock('dontforget/receipts', _onReceipts);
     _mock('dontforget/notifications', _onNotifications);
+    _mock('dontforget/apps', (_) async {
+      bankOpened++;
+      return true;
+    });
     await _clearDatabase();
     await tester.pumpWidget(D4GApp(services: services));
     await tester.pumpAndSettle();
@@ -201,4 +212,14 @@ class AppHarness {
     }
     return null;
   }
+}
+
+class _FakeBrowser extends PaymentBrowser {
+  const _FakeBrowser(this.opened);
+
+  final List<String> opened;
+
+  @override
+  Future<void> open(BuildContext context, BillSetup setup) async =>
+      opened.add('${setup.name} ${setup.payUrl}');
 }

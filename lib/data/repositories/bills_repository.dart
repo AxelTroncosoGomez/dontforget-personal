@@ -1,6 +1,7 @@
 import 'package:sqflite/sqflite.dart';
 
 import '../../domain/models/bill.dart';
+import '../../domain/models/bill_stats.dart';
 import '../../domain/models/month.dart';
 import '../../domain/models/receipt.dart';
 import '../services/app_database.dart';
@@ -15,15 +16,17 @@ class BillsRepository {
     final db = await _database.open();
     final rows = await db.rawQuery(
       '''
-      SELECT b.id, b.name, b.since, p.paid, p.amount, p.paid_on,
-             p.receipt_file, p.receipt_name
+      SELECT b.*, p.paid, p.amount, p.paid_on, p.receipt_file, p.receipt_name,
+             (SELECT last.amount FROM ${AppDatabase.billPaymentsTable} last
+              WHERE last.bill_id = b.id AND last.paid = 1 AND last.month < ?
+              ORDER BY last.month DESC LIMIT 1) AS last_amount
       FROM ${AppDatabase.billsTable} b
       LEFT JOIN ${AppDatabase.billPaymentsTable} p
         ON p.bill_id = b.id AND p.month = ?
       WHERE b.active = 1 OR p.paid = 1
       ORDER BY b.id
       ''',
-      [month.key],
+      [month.key, month.key],
     );
     return rows.map((row) => billFromRow(row, month)).toList();
   }
@@ -49,12 +52,12 @@ class BillsRepository {
 
   /// Adds a bill, or brings back a removed one with the same name.
   /// Returns false when an active bill already uses the name.
-  Future<bool> add(String name, Month since) async {
+  Future<bool> add(BillSetup setup, Month since) async {
     final db = await _database.open();
-    final existing = await _findByName(name);
+    final existing = await _findByName(setup.name);
     if (existing == null) {
       await db.insert(AppDatabase.billsTable, {
-        'name': name.trim(),
+        ...setup.toRow(),
         'since': since.key,
       });
       return true;
@@ -64,7 +67,7 @@ class BillsRepository {
     }
     await db.update(
       AppDatabase.billsTable,
-      {'active': 1, 'since': since.key},
+      {...setup.toRow(), 'active': 1, 'since': since.key},
       where: 'id = ?',
       whereArgs: [existing['id']],
     );
@@ -72,19 +75,40 @@ class BillsRepository {
   }
 
   /// Returns false when another bill already uses the name.
-  Future<bool> rename(int id, String name) async {
-    final existing = await _findByName(name);
+  Future<bool> configure(int id, BillSetup setup) async {
+    final existing = await _findByName(setup.name);
     if (existing != null && existing['id'] != id) {
       return false;
     }
     final db = await _database.open();
     await db.update(
       AppDatabase.billsTable,
-      {'name': name.trim()},
+      setup.toRow(),
       where: 'id = ?',
       whereArgs: [id],
     );
     return true;
+  }
+
+  /// Every payment ever made, including the ones of removed bills.
+  Future<List<BillRecord>> getRecords() async {
+    final db = await _database.open();
+    final rows = await db.rawQuery('''
+      SELECT b.name, b.kind, p.month, p.amount
+      FROM ${AppDatabase.billPaymentsTable} p
+      JOIN ${AppDatabase.billsTable} b ON b.id = p.bill_id
+      WHERE p.paid = 1 AND p.amount IS NOT NULL
+      ORDER BY b.id, p.month
+    ''');
+    return [
+      for (final row in rows)
+        BillRecord(
+          name: row['name']! as String,
+          kind: BillKind.values.byName(row['kind']! as String),
+          month: Month.parse(row['month']! as String),
+          amount: row['amount']! as int,
+        ),
+    ];
   }
 
   /// Stops asking for the bill. Its payments stay in the ledger.
@@ -125,13 +149,14 @@ class BillsRepository {
     final paidOn = row['paid_on'] as String?;
     return Bill(
       id: row['id']! as int,
-      name: row['name']! as String,
+      setup: BillSetup.fromRow(row),
       month: month,
       since: Month.parse(row['since']! as String),
       paid: row['paid'] == 1,
       amount: row['amount'] as int?,
       paidOn: paidOn == null ? null : DateTime.parse(paidOn),
       receipt: Receipt.fromRow(row),
+      lastAmount: row['last_amount'] as int?,
     );
   }
 }

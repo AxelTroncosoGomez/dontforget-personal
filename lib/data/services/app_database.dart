@@ -10,7 +10,7 @@ class AppDatabase {
       _now = now;
 
   static const databaseName = 'd4g.db';
-  static const databaseVersion = 4;
+  static const databaseVersion = 5;
   static const todosTable = 'todos';
   static const settingsTable = 'settings';
   static const billsTable = 'bills';
@@ -62,6 +62,7 @@ class AppDatabase {
     await _createFinanceTables(db);
     await _upgradeToVersion3(db);
     await _upgradeToVersion4(db);
+    await _upgradeToVersion5(db);
   }
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
@@ -73,6 +74,9 @@ class AppDatabase {
     }
     if (oldVersion < 4) {
       await _upgradeToVersion4(db);
+    }
+    if (oldVersion < 5) {
+      await _upgradeToVersion5(db);
     }
   }
 
@@ -130,6 +134,41 @@ class AppDatabase {
           updated_at INTEGER NOT NULL
         )
       ''');
+    await batch.commit(noResult: true);
+  }
+
+  Future<void> _upgradeToVersion5(Database db) async {
+    final batch = db.batch();
+    for (final column in [
+      "kind TEXT NOT NULL DEFAULT 'account'",
+      'pay_url TEXT',
+      'client_number TEXT',
+      'uses_bank INTEGER NOT NULL DEFAULT 0',
+      'method TEXT',
+      'charge_day INTEGER NOT NULL DEFAULT 1',
+    ]) {
+      batch.execute('ALTER TABLE $billsTable ADD COLUMN $column');
+    }
+    const sites = {
+      'Arriendo': 'https://backoffice.assetplan.cl/login',
+      'Luz':
+          'https://sencillito.com/pagos-de-la-factura'
+          '?industriaId=13&convenioId=6001',
+      'Agua': 'https://www.aguasandinas.cl/web/aguasandinas/pagar-mi-cuenta',
+      'Telefono': 'https://miperfil.entel.cl/PagoUnificado/Home',
+      'Internet Hogar': 'https://renuevate.movistar.cl/',
+    };
+    void configure(String name, Map<String, Object?> values) => batch.update(
+      billsTable,
+      values,
+      where: 'name = ? COLLATE NOCASE',
+      whereArgs: [name],
+    );
+    sites.forEach((name, url) => configure(name, {'pay_url': url}));
+    configure('Gastos Comunes', {'uses_bank': 1});
+    for (final name in ['Youtube', 'Spotify', 'Karate']) {
+      configure(name, {'kind': 'subscription', 'method': 'credit'});
+    }
     await batch.commit(noResult: true);
   }
 

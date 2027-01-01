@@ -132,19 +132,26 @@ class _HomePageState extends State<HomePage> {
     if (!viewModel.hasLoaded) {
       return ('-', null);
     }
-    final overdue = viewModel.earlierUnpaid
-        .where((bill) => viewModel.statusOf(bill) == BillStatus.overdue)
-        .length;
+    final overdue = viewModel.earlierCount(BillStatus.overdue);
     if (overdue > 0) {
       return (
         overdue == 1 ? '1 pago atrasado' : '$overdue pagos atrasados',
         Theme.of(context).colorScheme.error,
       );
     }
-    final dueToday = viewModel.earlierUnpaid.length;
+    final dueToday = viewModel.earlierCount(BillStatus.pending);
     if (dueToday > 0) {
       return (
         dueToday == 1 ? '1 pago vence hoy' : '$dueToday pagos vencen hoy',
+        StatusColors.of(context).pending,
+      );
+    }
+    final charges = viewModel.chargesToConfirm;
+    if (charges > 0) {
+      return (
+        charges == 1
+            ? '1 cobro por confirmar'
+            : '$charges cobros por confirmar',
         StatusColors.of(context).pending,
       );
     }

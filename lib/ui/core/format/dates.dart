@@ -12,6 +12,10 @@ extension MonthFormat on Month {
   String get label =>
       _capitalize(DateFormat('MMMM yyyy', _locale).format(firstDay));
 
+  /// dic 26
+  String get axisLabel =>
+      DateFormat('MMM yy', _locale).format(firstDay).replaceAll('.', '');
+
   /// diciembre
   String get shortLabel => DateFormat('MMMM', _locale).format(firstDay);
 }

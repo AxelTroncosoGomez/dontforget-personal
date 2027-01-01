@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../app_services.dart';
 import '../../../domain/models/month.dart';
 import '../../../domain/models/search_entry.dart';
+import '../bills/bill_stats_page.dart';
 import '../bills/bills_page.dart';
 import '../bills/bills_view_model.dart';
 import '../calls/calls_page.dart';
@@ -232,7 +233,21 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         receiptStore: receipts,
         onSaveBill: _bills.save,
       ),
-      Section.bills => BillsPage(viewModel: _bills, receiptStore: receipts),
+      Section.bills => BillsPage(
+        viewModel: _bills,
+        receiptStore: receipts,
+        paymentBrowser: widget.services.paymentBrowser,
+        bankApp: widget.services.bankApp,
+        onOpenStats: () => Navigator.push(
+          context,
+          MaterialPageRoute<void>(
+            builder: (_) => BillStatsPage(
+              bills: widget.services.bills,
+              ledger: widget.services.ledger,
+            ),
+          ),
+        ),
+      ),
       Section.todo => TodoPage(viewModel: _todos),
       Section.notes => NotesPage(viewModel: _notes),
       Section.reminders => RemindersPage(viewModel: _reminders),
