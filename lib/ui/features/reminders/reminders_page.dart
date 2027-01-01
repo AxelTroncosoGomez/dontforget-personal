@@ -8,6 +8,7 @@ import '../../core/widgets/dialogs.dart';
 import '../../core/widgets/notice.dart';
 import '../../core/widgets/section_title.dart';
 import 'reminder_form_page.dart';
+import 'reminder_setup_page.dart';
 import 'reminders_view_model.dart';
 
 class RemindersPage extends StatefulWidget {
@@ -32,6 +33,15 @@ class _RemindersPageState extends State<RemindersPage> {
       MaterialPageRoute<void>(
         builder: (_) =>
             ReminderFormPage(initial: reminder, onSave: widget.viewModel.save),
+      ),
+    );
+  }
+
+  void _openSetup() {
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => ReminderSetupPage(viewModel: widget.viewModel),
       ),
     );
   }
@@ -88,6 +98,21 @@ class _RemindersPageState extends State<RemindersPage> {
                   actionLabel: 'Permitir',
                   onAction: viewModel.openNotificationSettings,
                 ),
+              if (viewModel.background.late)
+                Notice(
+                  text:
+                      'Un aviso no sono a su hora porque el telefono detuvo '
+                      'D4G.',
+                  isError: true,
+                  actionLabel: 'Arreglar',
+                  onAction: _openSetup,
+                )
+              else if (viewModel.needsSetup)
+                Notice(
+                  text: 'Falta un paso para que suenen con D4G cerrada.',
+                  actionLabel: 'Configurar',
+                  onAction: _openSetup,
+                ),
               if (viewModel.failed)
                 Notice(
                   text: 'No se pudieron cargar los recordatorios.',
@@ -139,10 +164,7 @@ class _ReminderTile extends StatelessWidget {
   String get _when {
     final at = reminder.nextAt;
     final now = DateTime.now();
-    // Without the year, a date months away could be misread.
-    final isNear = at.year == now.year || at.difference(now).inDays.abs() < 7;
-    final day = isNear ? at.relativeDay(now) : at.longDate;
-    final text = '$day, ${at.hourAndMinute}';
+    final text = '${at.dayNear(now)}, ${at.hourAndMinute}';
     if (reminder.state == ReminderState.done) {
       return '$text. Listo';
     }

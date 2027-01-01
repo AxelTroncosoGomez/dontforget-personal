@@ -7,11 +7,16 @@ import '../../core/widgets/section_title.dart';
 import 'settings_view_model.dart';
 
 class SettingsPage extends StatefulWidget {
-  const SettingsPage({super.key, required this.viewModel});
+  const SettingsPage({
+    super.key,
+    required this.viewModel,
+    required this.onOpenReminderSetup,
+  });
 
-  static const version = '1.4.0';
+  static const version = '1.5.0';
 
   final SettingsViewModel viewModel;
+  final VoidCallback onOpenReminderSetup;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -64,6 +69,59 @@ class _SettingsPageState extends State<SettingsPage> {
                 onChanged: viewModel.setBillAlertsTime,
               ),
             ),
+          const Divider(),
+          const SectionTitle('Resumen y tareas'),
+          const ListTile(
+            title: Text('Resumen'),
+            subtitle: Text('Tareas, recordatorios, pagos y compras recientes'),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppTheme.pagePadding,
+            ),
+            child: Wrap(
+              spacing: 8,
+              children: [
+                for (final frequency in SummaryFrequency.values)
+                  ChoiceChip(
+                    label: Text(frequency.label),
+                    selected: frequency == viewModel.summary,
+                    showCheckmark: false,
+                    onSelected: (_) => viewModel.setSummary(frequency),
+                  ),
+              ],
+            ),
+          ),
+          SwitchListTile(
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: AppTheme.pagePadding,
+            ),
+            title: const Text('Preguntar por tareas olvidadas'),
+            subtitle: const Text('Las de prioridad alta sin cambios en 5 dias'),
+            value: viewModel.staleTasks,
+            onChanged: viewModel.setStaleTasks,
+          ),
+          if (viewModel.staleTasks || viewModel.summary != SummaryFrequency.off)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppTheme.pagePadding,
+                12,
+                AppTheme.pagePadding,
+                20,
+              ),
+              child: TimeField(
+                label: 'Hora del resumen',
+                value: viewModel.digestTime,
+                onChanged: viewModel.setDigestTime,
+              ),
+            ),
+          const Divider(),
+          ListTile(
+            onTap: widget.onOpenReminderSetup,
+            title: const Text('Avisos con D4G cerrada'),
+            subtitle: const Text('Revisa los permisos y haz una prueba'),
+            trailing: const Icon(Icons.chevron_right),
+          ),
           const Divider(),
           const SectionTitle('Acerca de'),
           const ListTile(

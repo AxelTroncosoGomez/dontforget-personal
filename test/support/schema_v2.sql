@@ -72,4 +72,6 @@ INSERT INTO expense_items VALUES (1, 1, 'Pan', 5200);
 
 INSERT INTO places (category, name) VALUES ('negocio', 'Don Luis');
 
+INSERT INTO todos VALUES (1, 'Comprar pan', 0, 1, 1), (2, 'Pagar luz', 1, 2, 2);
+
 PRAGMA user_version = 2;

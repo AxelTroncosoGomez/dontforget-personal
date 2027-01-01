@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:dont4get/data/repositories/todo_repository.dart';
 import 'package:dont4get/data/services/app_database.dart';
+import 'package:dont4get/domain/models/todo_item.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -30,68 +31,61 @@ void main() {
     }
   });
 
-  test('add trims titles and returns pending tasks first', () async {
-    final first = await repository.add('  Primera tarea  ');
-    await Future<void>.delayed(const Duration(milliseconds: 5));
-    final second = await repository.add('Segunda tarea');
+  Future<List<String>> titles() async => [
+    for (final item in await repository.getAll()) item.title,
+  ];
 
-    expect(first.title, 'Primera tarea');
-    expect(second.title, 'Segunda tarea');
-
-    var todos = await repository.getAll();
-    expect(todos.map((item) => item.title), ['Segunda tarea', 'Primera tarea']);
-
-    await repository.setCompleted(first.id, true);
-    todos = await repository.getAll();
-    expect(todos.map((item) => item.title), ['Segunda tarea', 'Primera tarea']);
-    expect(todos.first.completed, isFalse);
-    expect(todos.last.completed, isTrue);
+  test('orders by status and then by priority', () async {
+    for (final title in ['  Baja  ', 'Alta', 'En curso', 'Hecha']) {
+      await repository.add(title);
+    }
+    final [done, doing, high, low] = await repository.getAll();
+    TodoItem change(TodoItem item, TodoStatus status, TodoPriority priority) =>
+        TodoItem(
+          id: item.id,
+          title: item.title,
+          status: status,
+          priority: priority,
+          createdAt: item.createdAt,
+          updatedAt: item.updatedAt,
+        );
+    await repository.update(change(done, TodoStatus.done, TodoPriority.high));
+    await repository.update(change(doing, TodoStatus.doing, TodoPriority.low));
+    await repository.update(
+      change(high, TodoStatus.pending, TodoPriority.high),
+    );
+    await repository.update(change(low, TodoStatus.pending, TodoPriority.low));
+    expect(await titles(), ['En curso', 'Alta', 'Baja', 'Hecha']);
   });
 
-  test('setCompleted toggles completion state', () async {
-    final item = await repository.add('Tarea');
-    await repository.setCompleted(item.id, true);
-
-    var todos = await repository.getAll();
-    expect(todos.single.completed, isTrue);
-
-    await repository.setCompleted(item.id, false);
-    todos = await repository.getAll();
-    expect(todos.single.completed, isFalse);
-  });
-
-  test('updateTitle and delete modify stored tasks', () async {
-    final item = await repository.add('Original');
-    await repository.updateTitle(item.id, '  Editada  ');
-
-    var todos = await repository.getAll();
-    expect(todos.single.title, 'Editada');
-
-    await repository.delete(item.id);
-    todos = await repository.getAll();
-    expect(todos, isEmpty);
-  });
-
-  test('data persists after closing and reopening the database', () async {
-    final item = await repository.add('Persistente');
-    await repository.setCompleted(item.id, true);
+  test('update, delete and reopening keep the data right', () async {
+    await repository.add('Original', project: 'Casa');
+    final item = (await repository.getAll()).single;
+    expect(item.project, 'Casa');
+    await repository.update(
+      TodoItem(
+        id: item.id,
+        title: '  Editada  ',
+        status: TodoStatus.doing,
+        project: '  ',
+        createdAt: item.createdAt,
+        updatedAt: item.updatedAt,
+      ),
+    );
     await database.close();
 
     database = AppDatabase(factory: databaseFactoryFfi, path: dbPath);
     repository = TodoRepository(database);
+    final saved = (await repository.getAll()).single;
+    expect(saved.title, 'Editada');
+    expect(saved.status, TodoStatus.doing);
+    expect(saved.project, isNull);
 
-    final todos = await repository.getAll();
-    expect(todos.single.title, 'Persistente');
-    expect(todos.single.completed, isTrue);
+    await repository.delete(saved.id);
+    expect(await repository.getAll(), isEmpty);
   });
 
   test('rejects empty titles', () async {
     await expectLater(repository.add('   '), throwsA(isA<ArgumentError>()));
-
-    final item = await repository.add('Valida');
-    await expectLater(
-      repository.updateTitle(item.id, '  '),
-      throwsA(isA<ArgumentError>()),
-    );
   });
 }

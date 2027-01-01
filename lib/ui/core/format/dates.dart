@@ -38,6 +38,12 @@ extension DateFormatting on DateTime {
     };
   }
 
+  /// Like [relativeDay], with the year when the date could be misread.
+  String dayNear(DateTime today) =>
+      year == today.year || difference(today).inDays.abs() < 7
+      ? relativeDay(today)
+      : longDate;
+
   /// 14:44
   String get hourAndMinute => DateFormat('HH:mm').format(this);
 }

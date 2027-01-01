@@ -355,7 +355,7 @@ void main() {
     await app.start();
     await app.open('Ajustes');
     expect(find.text('10:00'), findsOneWidget);
-    await tester.tap(find.byType(Switch));
+    await tester.tap(find.byType(Switch).first);
     await tester.pumpAndSettle();
     expect(find.text('10:00'), findsNothing);
     expect(await app.services.settings.read('bill_alerts'), 'off');
@@ -365,5 +365,143 @@ void main() {
     final app = AppHarness(tester)..openRequest = 'reminders';
     await app.start();
     expect(find.text('Nuevo recordatorio'), findsOneWidget);
+  });
+
+  testWidgets('una tarea cambia de estado, prioridad y proyecto', (
+    tester,
+  ) async {
+    final app = AppHarness(tester);
+    await app.start();
+    await app.services.todos.add('Comprar pan');
+    await app.services.todos.add('Pintar reja');
+    await app.open('TODO');
+    await app.tapText('Pintar reja');
+    await app.tapText('En curso');
+    await app.tapText('Alta');
+    await app.enter('Proyecto (opcional)', 'Casa');
+    await app.tapText('Guardar');
+    expect(find.text('En curso'), findsOneWidget);
+    expect(find.text('Prioridad alta, Casa'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Casa'));
+    await tester.pumpAndSettle();
+    expect(find.text('Comprar pan'), findsNothing);
+    await app.tapText('Todos');
+    expect(find.text('Comprar pan'), findsOneWidget);
+  });
+
+  testWidgets('las notas se filtran por etiqueta y se editan', (tester) async {
+    final app = AppHarness(tester);
+    await app.start();
+    await app.open('Notas');
+    expect(find.text('Aun no tienes notas'), findsOneWidget);
+    Future<void> add(String text) async {
+      await tester.enterText(find.byType(TextField), text);
+      await app.tapText('Guardar nota');
+    }
+
+    await add('Regalo para Ana #Cumple #ideas');
+    await add('Ver arriendo del local');
+    await tester.tap(find.widgetWithText(ChoiceChip, '#cumple'));
+    await tester.pumpAndSettle();
+    expect(find.text('Ver arriendo del local'), findsNothing);
+
+    await app.tapText('Regalo para Ana #Cumple #ideas');
+    await tester.enterText(find.byType(TextField), 'Regalo listo');
+    await app.tapText('Guardar');
+    expect(find.text('Regalo listo'), findsOneWidget);
+    expect(find.byType(ChoiceChip), findsNothing);
+
+    await app.tapText('Regalo listo');
+    await tester.tap(find.byTooltip('Eliminar nota'));
+    await tester.pumpAndSettle();
+    await app.tapText('Eliminar');
+    expect(find.text('Regalo listo'), findsNothing);
+    expect(find.text('Ver arriendo del local'), findsOneWidget);
+  });
+
+  testWidgets('guia para que los avisos suenen con la app cerrada', (
+    tester,
+  ) async {
+    final app = AppHarness(tester)
+      ..background = {
+        'needsAutostart': true,
+        'batteryUnrestricted': false,
+        'late': true,
+      };
+    await app.start();
+    await app.open('Recordatorios');
+    await app.tapText('Arreglar');
+    await app.tapText('Abrir lista');
+    await app.tapText('Permitir');
+    expect(app.openedSettings, ['openAutostart', 'requestBattery']);
+
+    await tester.scrollUntilVisible(
+      find.text('Probar ahora'),
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await app.tapText('Probar ahora');
+    expect(app.background['late'], isFalse);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.text('Arreglar'), findsNothing);
+    expect(find.text('Configurar'), findsNothing);
+    expect(find.text('Prueba de D4G: los avisos funcionan'), findsOneWidget);
+  });
+
+  testWidgets('el buscador encuentra notas, tareas y compras', (tester) async {
+    final app = AppHarness(tester);
+    await app.start();
+    await app.services.notes.add('Receta de cafe helado');
+    await app.services.todos.add('Comprar Café');
+    await app.services.todos.add('Otra cosa');
+    await app.services.ledger.saveExpense(
+      Expense(
+        category: ExpenseCategory.shop,
+        place: 'Rincon Pan',
+        date: DateTime(2025, 3, 4),
+        items: const [ExpenseItem(name: 'Café molido', cost: 5200)],
+      ),
+    );
+    await tester.tap(find.byTooltip('Buscar'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'café');
+    await tester.pumpAndSettle();
+    expect(find.text('Receta de cafe helado'), findsOneWidget);
+    expect(find.text('Comprar Café'), findsOneWidget);
+    expect(find.text('Otra cosa'), findsNothing);
+
+    await app.tapText('Comprar Café');
+    await app.enter('Tarea', 'Comprar te');
+    await app.tapText('Guardar');
+    expect(find.text('Comprar Café'), findsNothing);
+
+    await tester.enterText(find.byType(TextField), 'rincon molido');
+    await tester.pumpAndSettle();
+    await app.tapText('Café molido');
+    expect(find.text('Gastos globales'), findsOneWidget);
+    expect(find.textContaining('arzo 2025'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Buscar'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'nada de esto');
+    await tester.pumpAndSettle();
+    expect(find.text('No hay resultados'), findsOneWidget);
+  });
+
+  testWidgets('el resumen y las tareas olvidadas se configuran', (
+    tester,
+  ) async {
+    final app = AppHarness(tester);
+    await app.start();
+    await app.open('Ajustes');
+    await app.tapText('Los lunes');
+    await app.tapText('Preguntar por tareas olvidadas');
+    expect(await app.services.settings.read('summary'), 'weekly');
+    expect(await app.services.settings.read('stale_tasks'), 'off');
+    expect(find.text('Hora del resumen'), findsOneWidget);
+    await app.tapText('Nunca');
+    expect(find.text('Hora del resumen'), findsNothing);
   });
 }

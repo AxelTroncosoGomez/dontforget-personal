@@ -4,6 +4,9 @@ import '../../../domain/models/todo_item.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/bottom_padding.dart';
 import '../../core/widgets/dialogs.dart';
+import '../../core/widgets/filter_chips.dart';
+import '../../core/widgets/section_title.dart';
+import 'todo_form_page.dart';
 import 'todo_view_model.dart';
 
 class TodoPage extends StatefulWidget {
@@ -44,41 +47,18 @@ class _TodoPageState extends State<TodoPage> {
     _controller.clear();
   }
 
-  Future<void> _editTodo(TodoItem item) async {
+  void _editTodo(TodoItem item) {
     FocusManager.instance.primaryFocus?.unfocus();
-    final textController = TextEditingController(text: item.title);
-    final updated = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          title: const Text('Editar tarea'),
-          content: TextField(
-            controller: textController,
-            autofocus: true,
-            textInputAction: TextInputAction.done,
-            keyboardType: TextInputType.text,
-            decoration: const InputDecoration(labelText: 'Tarea'),
-            onSubmitted: (value) => Navigator.pop(dialogContext, value),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Cancelar'),
-            ),
-            FilledButton(
-              onPressed: () =>
-                  Navigator.pop(dialogContext, textController.text),
-              child: const Text('Guardar'),
-            ),
-          ],
-        );
-      },
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => TodoFormPage(
+          item: item,
+          projects: widget.viewModel.projects,
+          onSave: widget.viewModel.update,
+        ),
+      ),
     );
-    textController.dispose();
-    if (updated == null || updated.trim().isEmpty) {
-      return;
-    }
-    await widget.viewModel.updateTitle(item.id, updated);
   }
 
   Future<void> _deleteTodo(TodoItem item) async {
@@ -99,7 +79,7 @@ class _TodoPageState extends State<TodoPage> {
       listenable: widget.viewModel,
       builder: (context, _) {
         final viewModel = widget.viewModel;
-        final todos = viewModel.todos;
+        final todos = viewModel.visible;
         return Column(
           children: [
             Padding(
@@ -176,6 +156,15 @@ class _TodoPageState extends State<TodoPage> {
                   ),
                 ),
               ),
+            if (viewModel.projects.isNotEmpty) ...[
+              FilterChips(
+                allLabel: 'Todos',
+                options: viewModel.projects,
+                selected: viewModel.selectedProject,
+                onSelected: viewModel.selectProject,
+              ),
+              const SizedBox(height: 4),
+            ],
             if (viewModel.isLoading && todos.isEmpty)
               const Expanded(child: Center(child: CircularProgressIndicator()))
             else if (todos.isEmpty)
@@ -206,57 +195,102 @@ class _TodoPageState extends State<TodoPage> {
               Expanded(
                 child: Scrollbar(
                   controller: _scrollController,
-                  child: ListView.separated(
+                  child: ListView(
                     controller: _scrollController,
                     keyboardDismissBehavior:
                         ScrollViewKeyboardDismissBehavior.onDrag,
                     padding: EdgeInsets.only(bottom: BottomPadding.of(context)),
-                    itemCount: todos.length,
-                    separatorBuilder: (_, _) => const Divider(),
-                    itemBuilder: (context, index) {
-                      final item = todos[index];
-                      return ListTile(
-                        contentPadding: const EdgeInsets.only(
-                          left: 8,
-                          right: 8,
+                    children: [
+                      for (final status in TodoStatus.values)
+                        ..._group(
+                          status,
+                          todos.where((item) => item.status == status),
                         ),
-                        leading: Checkbox(
-                          value: item.completed,
-                          onChanged: (_) => viewModel.toggle(item),
-                        ),
-                        title: Text(
-                          item.title,
-                          style: item.completed
-                              ? TextStyle(
-                                  decoration: TextDecoration.lineThrough,
-                                  color: theme.colorScheme.outline,
-                                )
-                              : null,
-                        ),
-                        onTap: () => _editTodo(item),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IconButton(
-                              tooltip: 'Editar tarea',
-                              onPressed: () => _editTodo(item),
-                              icon: const Icon(Icons.edit_outlined),
-                            ),
-                            IconButton(
-                              tooltip: 'Eliminar tarea',
-                              onPressed: () => _deleteTodo(item),
-                              icon: const Icon(Icons.delete_outline),
-                            ),
-                          ],
-                        ),
-                      );
-                    },
+                    ],
                   ),
                 ),
               ),
           ],
         );
       },
+    );
+  }
+
+  List<Widget> _group(TodoStatus status, Iterable<TodoItem> items) => [
+    if (items.isNotEmpty) SectionTitle(status.label),
+    for (final item in items) ...[
+      _TodoTile(
+        item: item,
+        onToggle: () => widget.viewModel.toggle(item),
+        onEdit: () => _editTodo(item),
+        onDelete: () => _deleteTodo(item),
+      ),
+      const Divider(),
+    ],
+  ];
+}
+
+class _TodoTile extends StatelessWidget {
+  const _TodoTile({
+    required this.item,
+    required this.onToggle,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final TodoItem item;
+  final VoidCallback onToggle;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final isUrgent = item.priority == TodoPriority.high && !item.completed;
+    final details = [
+      if (item.priority != TodoPriority.normal)
+        'Prioridad ${item.priority.label.toLowerCase()}',
+      ?item.project,
+    ];
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+      leading: Checkbox(value: item.completed, onChanged: (_) => onToggle()),
+      title: Text(
+        item.title,
+        style: item.completed
+            ? TextStyle(
+                decoration: TextDecoration.lineThrough,
+                color: theme.colorScheme.outline,
+              )
+            : null,
+      ),
+      subtitle: details.isEmpty
+          ? null
+          : Text(
+              details.join(', '),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: isUrgent ? StatusColors.of(context).pending : muted,
+              ),
+            ),
+      onTap: onEdit,
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            tooltip: 'Editar tarea',
+            onPressed: onEdit,
+            icon: const Icon(Icons.edit_outlined),
+          ),
+          IconButton(
+            tooltip: 'Eliminar tarea',
+            onPressed: onDelete,
+            icon: const Icon(Icons.delete_outline),
+          ),
+        ],
+      ),
     );
   }
 }

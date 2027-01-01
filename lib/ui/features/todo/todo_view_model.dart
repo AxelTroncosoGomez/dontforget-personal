@@ -11,6 +11,22 @@ class TodoViewModel extends ChangeNotifier {
   List<TodoItem> _todos = const [];
   List<TodoItem> get todos => _todos;
 
+  String? _project;
+  String? get selectedProject => _project;
+
+  List<String> get projects =>
+      {for (final item in _todos) ?item.project}.toList()..sort();
+
+  /// Tasks of the selected project, or all of them.
+  List<TodoItem> get visible => _project == null
+      ? _todos
+      : _todos.where((item) => item.project == _project).toList();
+
+  void selectProject(String? project) {
+    _project = project;
+    notifyListeners();
+  }
+
   bool _isLoading = false;
   bool get isLoading => _isLoading;
 
@@ -28,7 +44,7 @@ class TodoViewModel extends ChangeNotifier {
     _errorMessage = null;
     notifyListeners();
     try {
-      _todos = await _repository.getAll();
+      await _reload();
       _hasLoaded = true;
     } catch (_) {
       _errorMessage = 'No se pudieron cargar las tareas.';
@@ -44,7 +60,7 @@ class TodoViewModel extends ChangeNotifier {
       return;
     }
     try {
-      await _repository.add(trimmed);
+      await _repository.add(trimmed, project: _project);
       await _reload();
     } catch (_) {
       _errorMessage = 'No se pudo agregar la tarea.';
@@ -54,7 +70,9 @@ class TodoViewModel extends ChangeNotifier {
 
   Future<void> toggle(TodoItem item) async {
     try {
-      await _repository.setCompleted(item.id, !item.completed);
+      await _repository.update(
+        item.withStatus(item.completed ? TodoStatus.pending : TodoStatus.done),
+      );
       await _reload();
     } catch (_) {
       _errorMessage = 'No se pudo actualizar la tarea.';
@@ -62,13 +80,9 @@ class TodoViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> updateTitle(int id, String title) async {
-    final trimmed = title.trim();
-    if (trimmed.isEmpty) {
-      return;
-    }
+  Future<void> update(TodoItem item) async {
     try {
-      await _repository.updateTitle(id, trimmed);
+      await _repository.update(item);
       await _reload();
     } catch (_) {
       _errorMessage = 'No se pudo actualizar la tarea.';
@@ -96,6 +110,9 @@ class TodoViewModel extends ChangeNotifier {
 
   Future<void> _reload() async {
     _todos = await _repository.getAll();
+    if (!projects.contains(_project)) {
+      _project = null;
+    }
     _errorMessage = null;
   }
 }

@@ -39,6 +39,8 @@ class AppHarness {
   String? openRequest;
   bool notificationsEnabled = true;
   int syncs = 0;
+  Map<String, Object?> background = {};
+  final openedSettings = <String>[];
   final deletedReceipts = <Object?>[];
 
   Future<void> start() async {
@@ -65,13 +67,16 @@ class AppHarness {
       AppDatabase.expensesTable,
       AppDatabase.expenseItemsTable,
       AppDatabase.remindersTable,
+      AppDatabase.notesTable,
     ]) {
       await db.delete(table);
     }
     await db.update(AppDatabase.billsTable, {'active': 1});
     await db.delete(
       AppDatabase.settingsTable,
-      where: "key LIKE 'bill_alerts%'",
+      where:
+          "key LIKE 'bill_alerts%' OR key IN "
+          "('reminders_tested', 'summary', 'stale_tasks', 'digest_time')",
     );
   }
 
@@ -165,6 +170,12 @@ class AppHarness {
     switch (call.method) {
       case 'sync':
         syncs++;
+      case 'background':
+        return background;
+      case 'openAutostart' || 'requestBattery' || 'openAppDetails':
+        openedSettings.add(call.method);
+      case 'clearLate':
+        background = {...background, 'late': false};
       case 'areEnabled':
         return notificationsEnabled;
       case 'takeOpenRequest':

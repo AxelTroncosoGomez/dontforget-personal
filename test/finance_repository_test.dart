@@ -10,6 +10,7 @@ import 'package:dont4get/domain/models/ledger.dart';
 import 'package:dont4get/domain/models/month.dart';
 import 'package:dont4get/domain/models/receipt.dart';
 import 'package:dont4get/domain/models/reminder.dart';
+import 'package:dont4get/domain/models/todo_item.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -99,6 +100,13 @@ void main() {
     expect(expense.items.single.name, 'Pan');
     expect(expense.receipt, isNull);
     expect(await ledger.getPlaces(ExpenseCategory.shop), ['Don Luis']);
+
+    final todos = await TodoRepository(database).getAll();
+    expect(todos.map((todo) => todo.status), [
+      TodoStatus.pending,
+      TodoStatus.done,
+    ]);
+    expect(todos.first.priority, TodoPriority.normal);
 
     final all = await bills.getMonth(january);
     expect(all.map((bill) => bill.name), [

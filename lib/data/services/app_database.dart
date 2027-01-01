@@ -10,7 +10,7 @@ class AppDatabase {
       _now = now;
 
   static const databaseName = 'd4g.db';
-  static const databaseVersion = 3;
+  static const databaseVersion = 4;
   static const todosTable = 'todos';
   static const settingsTable = 'settings';
   static const billsTable = 'bills';
@@ -20,6 +20,7 @@ class AppDatabase {
   static const expenseItemsTable = 'expense_items';
   static const placesTable = 'places';
   static const remindersTable = 'reminders';
+  static const notesTable = 'notes';
   static const trackedSinceKey = 'bills_tracked_since';
 
   final DatabaseFactory? _factory;
@@ -60,6 +61,7 @@ class AppDatabase {
     ''');
     await _createFinanceTables(db);
     await _upgradeToVersion3(db);
+    await _upgradeToVersion4(db);
   }
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
@@ -68,6 +70,9 @@ class AppDatabase {
     }
     if (oldVersion < 3) {
       await _upgradeToVersion3(db);
+    }
+    if (oldVersion < 4) {
+      await _upgradeToVersion4(db);
     }
   }
 
@@ -103,6 +108,28 @@ class AppDatabase {
     for (final name in ['Youtube', 'Spotify', 'Karate']) {
       batch.insert(billsTable, {'name': name, 'since': _payableMonth.key});
     }
+    await batch.commit(noResult: true);
+  }
+
+  Future<void> _upgradeToVersion4(Database db) async {
+    final batch = db.batch()
+      ..execute(
+        'ALTER TABLE $todosTable ADD COLUMN started INTEGER NOT NULL DEFAULT 0',
+      )
+      ..execute(
+        "ALTER TABLE $todosTable ADD COLUMN priority TEXT NOT NULL "
+        "DEFAULT 'normal'",
+      )
+      ..execute('ALTER TABLE $todosTable ADD COLUMN project TEXT')
+      ..execute('ALTER TABLE $todosTable ADD COLUMN reminded_at INTEGER')
+      ..execute('''
+        CREATE TABLE $notesTable (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          text TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        )
+      ''');
     await batch.commit(noResult: true);
   }
 

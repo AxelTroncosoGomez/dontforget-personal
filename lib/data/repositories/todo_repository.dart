@@ -6,56 +6,49 @@ class TodoRepository {
 
   final AppDatabase _database;
 
+  /// In progress first, then pending and done, each by priority.
   Future<List<TodoItem>> getAll() async {
     final db = await _database.open();
     final rows = await db.query(
       AppDatabase.todosTable,
-      orderBy: 'completed ASC, created_at DESC',
+      orderBy: 'created_at DESC, id DESC',
     );
-    return rows.map(_fromRow).toList(growable: false);
+    final items = rows.map(_fromRow).toList();
+    return [
+      for (final status in TodoStatus.values)
+        for (final priority in TodoPriority.values)
+          ...items.where(
+            (item) => item.status == status && item.priority == priority,
+          ),
+    ];
   }
 
-  Future<TodoItem> add(String title) async {
-    final trimmed = _normalizeTitle(title);
-    final now = DateTime.now();
-    final timestamp = now.millisecondsSinceEpoch;
+  Future<void> add(String title, {String? project}) async {
     final db = await _database.open();
-    final id = await db.insert(AppDatabase.todosTable, {
-      'title': trimmed,
-      'completed': 0,
-      'created_at': timestamp,
-      'updated_at': timestamp,
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await db.insert(AppDatabase.todosTable, {
+      'title': _normalizeTitle(title),
+      'project': project,
+      'created_at': now,
+      'updated_at': now,
     });
-    return TodoItem(
-      id: id,
-      title: trimmed,
-      completed: false,
-      createdAt: now,
-      updatedAt: now,
-    );
   }
 
-  Future<void> setCompleted(int id, bool completed) async {
+  Future<void> update(TodoItem item) async {
+    final project = item.project?.trim() ?? '';
     final db = await _database.open();
     await db.update(
       AppDatabase.todosTable,
       {
-        'completed': completed ? 1 : 0,
+        'title': _normalizeTitle(item.title),
+        'completed': item.completed ? 1 : 0,
+        'started': item.status == TodoStatus.doing ? 1 : 0,
+        'priority': item.priority.name,
+        'project': project.isEmpty ? null : project,
         'updated_at': DateTime.now().millisecondsSinceEpoch,
       },
       where: 'id = ?',
-      whereArgs: [id],
-    );
-  }
-
-  Future<void> updateTitle(int id, String title) async {
-    final trimmed = _normalizeTitle(title);
-    final db = await _database.open();
-    await db.update(
-      AppDatabase.todosTable,
-      {'title': trimmed, 'updated_at': DateTime.now().millisecondsSinceEpoch},
-      where: 'id = ?',
-      whereArgs: [id],
+      whereArgs: [item.id],
     );
   }
 
@@ -67,11 +60,7 @@ class TodoRepository {
   String _normalizeTitle(String title) {
     final trimmed = title.trim();
     if (trimmed.isEmpty) {
-      throw ArgumentError.value(
-        title,
-        'title',
-        'La tarea no puede estar vacia',
-      );
+      throw ArgumentError.value(title, 'title', 'must not be empty');
     }
     return trimmed;
   }
@@ -80,7 +69,13 @@ class TodoRepository {
     return TodoItem(
       id: row['id']! as int,
       title: row['title']! as String,
-      completed: (row['completed']! as int) == 1,
+      status: row['completed'] == 1
+          ? TodoStatus.done
+          : row['started'] == 1
+          ? TodoStatus.doing
+          : TodoStatus.pending,
+      priority: TodoPriority.values.byName(row['priority']! as String),
+      project: row['project'] as String?,
       createdAt: DateTime.fromMillisecondsSinceEpoch(row['created_at']! as int),
       updatedAt: DateTime.fromMillisecondsSinceEpoch(row['updated_at']! as int),
     );

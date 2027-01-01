@@ -1,6 +1,8 @@
 import 'data/repositories/bills_repository.dart';
 import 'data/repositories/ledger_repository.dart';
+import 'data/repositories/notes_repository.dart';
 import 'data/repositories/reminders_repository.dart';
+import 'data/repositories/search_repository.dart';
 import 'data/repositories/settings_repository.dart';
 import 'data/repositories/todo_repository.dart';
 import 'data/services/app_database.dart';
@@ -44,7 +46,9 @@ class AppServices {
       ledger = ledger ?? LedgerRepository(database),
       clock = clock ?? ClockService(),
       receipts = receipts ?? const ReceiptStore(),
+      notes = NotesRepository(database),
       reminders = RemindersRepository(database),
+      search = SearchRepository(database),
       settings = SettingsRepository(database),
       notifications = NotificationService(),
       theme = ThemeController(SettingsRepository(database));
@@ -55,7 +59,9 @@ class AppServices {
   final LedgerRepository ledger;
   final ClockService clock;
   final ReceiptStore receipts;
+  final NotesRepository notes;
   final RemindersRepository reminders;
+  final SearchRepository search;
   final SettingsRepository settings;
   final NotificationService notifications;
   final ThemeController theme;

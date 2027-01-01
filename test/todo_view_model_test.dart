@@ -24,38 +24,28 @@ class FakeTodoRepository implements TodoRepository {
   }
 
   @override
-  Future<TodoItem> add(String title) async {
+  Future<void> add(String title, {String? project}) async {
     if (fail) {
       throw Exception('fallo');
     }
     final now = DateTime.now();
-    final item = TodoItem(
-      id: _nextId++,
-      title: title.trim(),
-      completed: false,
-      createdAt: now,
-      updatedAt: now,
+    items.add(
+      TodoItem(
+        id: _nextId++,
+        title: title.trim(),
+        project: project,
+        createdAt: now,
+        updatedAt: now,
+      ),
     );
-    items.add(item);
-    return item;
   }
 
   @override
-  Future<void> setCompleted(int id, bool completed) async {
+  Future<void> update(TodoItem item) async {
     if (fail) {
       throw Exception('fallo');
     }
-    final index = items.indexWhere((item) => item.id == id);
-    items[index] = items[index].copyWith(completed: completed);
-  }
-
-  @override
-  Future<void> updateTitle(int id, String title) async {
-    if (fail) {
-      throw Exception('fallo');
-    }
-    final index = items.indexWhere((item) => item.id == id);
-    items[index] = items[index].copyWith(title: title.trim());
+    items[items.indexWhere((other) => other.id == item.id)] = item;
   }
 
   @override
@@ -85,7 +75,6 @@ void main() {
       TodoItem(
         id: 1,
         title: 'Existente',
-        completed: false,
         createdAt: DateTime(2026, 1, 1),
         updatedAt: DateTime(2026, 1, 1),
       ),
@@ -116,16 +105,35 @@ void main() {
     expect(repository.items.single.completed, isTrue);
   });
 
-  test('updateTitle and delete modify the list', () async {
+  test('delete removes the task', () async {
     await viewModel.add('Original');
-    final item = viewModel.todos.single;
-
-    await viewModel.updateTitle(item.id, '  Editada  ');
-    expect(viewModel.todos.single.title, 'Editada');
-
-    await viewModel.delete(item.id);
+    await viewModel.delete(viewModel.todos.single.id);
     expect(viewModel.todos, isEmpty);
-    expect(repository.items, isEmpty);
+  });
+
+  test('new tasks join the selected project', () async {
+    final now = DateTime(2026);
+    repository.items.add(
+      TodoItem(
+        id: 90,
+        title: 'Pintar',
+        project: 'Casa',
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    await viewModel.add('Suelta');
+    expect(viewModel.projects, ['Casa']);
+
+    viewModel.selectProject('Casa');
+    await viewModel.add('Lijar');
+    expect(viewModel.visible.map((item) => item.title), ['Lijar', 'Pintar']);
+
+    for (final item in viewModel.visible) {
+      await viewModel.delete(item.id);
+    }
+    expect(viewModel.selectedProject, isNull);
+    expect(viewModel.visible.single.title, 'Suelta');
   });
 
   test('exposes user-friendly errors and recovers on retry', () async {
