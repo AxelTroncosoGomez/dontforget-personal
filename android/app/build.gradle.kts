@@ -13,6 +13,28 @@ if (keystorePropertiesFile.exists()) {
     keystorePropertiesFile.inputStream().use { keystoreProperties.load(it) }
 }
 
+// Robolectric would download these while testing. Gradle can cache them instead.
+// Android 14 runs the tests and 15 provides resources. Each one is resolved
+// on its own, or Gradle would keep only the newest.
+val robolectricAndroid = listOf("14-robolectric-10818077-i7", "15-robolectric-12650502-i7").map {
+    configurations.detachedConfiguration(
+        dependencies.create("org.robolectric:android-all-instrumented:$it@jar")
+    )
+}
+val robolectricAndroidDir = layout.buildDirectory.dir("robolectric-android")
+val copyRobolectricAndroid by tasks.registering(Sync::class) {
+    from(robolectricAndroid)
+    into(robolectricAndroidDir)
+}
+
+tasks.register("downloadTestLibraries") {
+    dependsOn(copyRobolectricAndroid)
+    val libraries = configurations.detachedConfiguration(
+        dependencies.create("org.robolectric:robolectric:4.14.1")
+    )
+    doLast { libraries.files }
+}
+
 android {
     namespace = "fyi.dont4get"
     compileSdk = 36
@@ -37,6 +59,11 @@ android {
 
     testOptions {
         unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            it.dependsOn(copyRobolectricAndroid)
+            it.systemProperty("robolectric.offline", "true")
+            it.systemProperty("robolectric.dependency.dir", robolectricAndroidDir.get().asFile.path)
+        }
     }
 
     signingConfigs {

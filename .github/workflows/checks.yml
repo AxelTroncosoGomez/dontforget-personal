@@ -1,0 +1,67 @@
+# Tags can only reuse caches saved from main, so this also feeds the release.
+name: Checks
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.38.6'
+          cache: true
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0 ndk;28.2.13676358'
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Run static analysis
+        run: flutter analyze
+
+      - name: Run Flutter tests
+        run: flutter test
+
+      - name: Build debug APK
+        run: flutter build apk --debug
+
+      - name: Download Kotlin test libraries
+        shell: bash
+        run: |
+          cd android
+          for attempt in 1 2 3 4 5; do
+            ./gradlew downloadTestLibraries && exit 0
+            echo "::warning::Fallo la descarga de librerias, intento $attempt de 5"
+            sleep $((attempt * 30))
+          done
+          exit 1
+
+      - name: Run Kotlin unit tests
+        run: cd android && ./gradlew testDebugUnitTest
