@@ -4,16 +4,16 @@ Guia de desarrollo y skills para D4G (dont4get-personal).
 
 ## Proyecto
 
-D4G es una app Android personal (Flutter + Kotlin) de uso diario: finanzas, pagos del mes, tareas, recordatorios, timer y cronometro, y bloqueo de llamadas. Package id `fyi.dont4get`, dominio `dont4get.fyi`. Los datos se guardan localmente en el telefono.
+D4G es una app Android personal (Flutter + Kotlin) de uso diario: finanzas, pagos del mes, tareas, notas, recordatorios, timer y cronometro, y bloqueo de llamadas. Package id `fyi.dont4get`, dominio `dont4get.fyi`. Los datos se guardan localmente en el telefono.
 
 - `lib/main.dart` y `lib/app_services.dart`: arranque y dependencias. Los tests reemplazan piezas de `AppServices`.
 - `lib/ui/features/shell/`: sidebar, cambio de tema y navegacion. Para sumar una seccion se agrega un valor a `Section` y su pagina en `AppShell`.
 - `lib/ui/features/<seccion>/`: cada seccion con su pagina y su view model (`ChangeNotifier`).
 - `lib/ui/core/`: tema (`app_theme.dart`), formatos de dinero y fechas, y widgets compartidos (`MoneyField`, `DateField`, `ReceiptField`, `MonthBar`, `Notice`, `FormActionBar`).
 - `lib/data/services/app_database.dart`: SQLite `d4g.db`. Todo cambio de esquema sube `databaseVersion` y agrega su paso en `_onUpgrade`, sin perder datos.
-- `lib/data/repositories/`: tareas, pagos del mes, movimientos, recordatorios y ajustes.
+- `lib/data/repositories/`: tareas, notas, pagos del mes, movimientos, recordatorios, ajustes y buscador.
 - `DB.MD`: esquema y reglas de la base. Se actualiza junto con cada cambio de esquema.
-- `android/app/src/main/kotlin/fyi/dont4get/`: `CallRules.kt`, `CallBlockerService.kt`, `RuleStore.kt` y `CallLogStore.kt` (llamadas); `ClockState.kt`, `ClockStore.kt`, `ClockService.kt`, `ClockAlarmReceiver.kt` y `ClockBubble.kt` (tiempo, alarma y burbuja); `Reminders.kt`, `ReminderTimes.kt` y `ReminderReceiver.kt` (recordatorios y avisos de pagos, que leen `d4g.db` sin abrir la app); `OpenRequest.kt` (abrir una seccion desde un aviso); `ReceiptFiles.kt` (comprobantes y paginas PDF); `MainActivity.kt` (canales).
+- `android/app/src/main/kotlin/fyi/dont4get/`: `CallRules.kt`, `CallBlockerService.kt`, `RuleStore.kt` y `CallLogStore.kt` (llamadas); `ClockState.kt`, `ClockStore.kt`, `ClockService.kt`, `ClockAlarmReceiver.kt` y `ClockBubble.kt` (tiempo, alarma y burbuja); `Reminders.kt`, `ReminderTimes.kt` y `ReminderReceiver.kt` (recordatorios y avisos de pagos, que leen `d4g.db` sin abrir la app); `Digest.kt` (resumen y tareas olvidadas); `BackgroundAccess.kt` (permisos del telefono para avisar con la app cerrada); `OpenRequest.kt` (abrir una seccion desde un aviso); `ReceiptFiles.kt` (comprobantes y paginas PDF); `MainActivity.kt` (canales).
 
 ## Reglas de negocio
 
@@ -21,6 +21,9 @@ D4G es una app Android personal (Flutter + Kotlin) de uso diario: finanzas, pago
 - Un pago del mes vence el dia 1 del mes siguiente y esta atrasado desde el dia 2. Cada pago cuenta desde su mes `since`; los anteriores no son atraso.
 - Quitar un pago lo desactiva: deja de pedirse y sus pagos hechos siguen en el saldo.
 - Los pagos pendientes se avisan el ultimo dia del mes, el dia 1 y el dia 2, a las 10:00 salvo que se cambie en Ajustes.
+- Una tarea de prioridad alta sin cambios en 5 dias genera una pregunta, como mucho una vez por semana.
+- El resumen sale cada dia o los lunes, a las 09:00 salvo que se cambie en Ajustes, y solo si hay algo que contar.
+- Los telefonos Xiaomi pueden borrar los avisos al cerrar la app si no tiene inicio automatico. El codigo no puede saber si esta activado: se guia al usuario y se hace una prueba.
 - El dinero son pesos chilenos enteros y se muestra como `$45 000` con `formatClp`.
 - Los dias se guardan como texto `yyyy-MM-dd`.
 - Android no entrega al filtro las llamadas de contactos ni las de numero oculto.
@@ -52,6 +55,8 @@ flutter build apk --release
 El APK queda en `build/app/outputs/flutter-apk/app-release.apk`.
 
 En un clon nuevo, si falta `android/gradlew` (la plantilla de Flutter lo ignora), correr `flutter build apk --debug` una vez para que Flutter regenere el wrapper de Gradle.
+
+Las librerias de las pruebas Kotlin se bajan con `./gradlew downloadTestLibraries`; las pruebas no descargan nada. Al cambiar la version de Robolectric hay que actualizar las versiones de `android-all-instrumented` en `android/app/build.gradle.kts`. El workflow `checks.yml` corre todo en cada push a `main` y deja la cache que usan los releases.
 
 ## Skills instaladas
 

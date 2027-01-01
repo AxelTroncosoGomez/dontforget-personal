@@ -1,6 +1,6 @@
 # Base de datos de D4G
 
-La app guarda sus datos en SQLite, en el archivo privado `d4g.db` del telefono. El esquema vive en `lib/data/services/app_database.dart` y hoy esta en la version 3.
+La app guarda sus datos en SQLite, en el archivo privado `d4g.db` del telefono. El esquema vive en `lib/data/services/app_database.dart` y hoy esta en la version 4.
 
 Este documento separa lo que ya existe de lo que esta propuesto y aun no se implementa.
 
@@ -68,11 +68,31 @@ reminders       avisos personales
   snoozed_until texto o nulo, mismo formato que due, cuando se pospone 10 minutos
 ```
 
+### Tareas y notas
+
+```
+todos           tareas
+  id            entero, clave primaria
+  title         texto
+  completed     0 o 1, hecha
+  started       0 o 1, en curso; sin started ni completed esta por hacer
+  priority      texto: high, normal, low
+  project       texto o nulo: Casa
+  reminded_at   milisegundos o nulo, ultima vez que se pregunto si sigue pendiente
+  created_at    milisegundos
+  updated_at    milisegundos
+
+notes           notas e ideas
+  id            entero, clave primaria
+  text          texto; las etiquetas se escriben dentro: #ideas
+  created_at    milisegundos
+  updated_at    milisegundos
+```
+
 ### Otras tablas
 
 ```
-todos           id, title, completed, created_at, updated_at (fechas en milisegundos)
-settings        key, value: tema, mes desde el que se controlan los pagos y avisos de pagos (bill_alerts, bill_alerts_time, bill_alerts_last)
+settings        key, value: tema, mes desde el que se controlan los pagos avisos de pagos (bill_alerts, bill_alerts_time, bill_alerts_last), resumen (summary: off, daily, weekly; stale_tasks, digest_time, digest_last) y prueba de avisos hecha (reminders_tested)
 ```
 
 ## Reglas
@@ -83,7 +103,7 @@ settings        key, value: tema, mes desde el que se controlan los pagos y avis
 - Saldo = suma de `incomes.amount` - suma de `expense_items.cost` - suma de `bill_payments.amount` con `paid = 1`.
 - `expenses.place` guarda el nombre del lugar, no el id de `places`. SQLite no valida las relaciones: al borrar una compra, la app borra tambien sus items.
 - Los comprobantes son copias en la carpeta privada `receipts/`. La base solo guarda sus nombres. Los PDF se copian intactos; las fotos se reducen a 1600 px y calidad 80, salvo que la original pese menos.
-- `Reminders.kt` lee y actualiza `reminders`, y lee `bills`, `bill_payments` y `settings`, para avisar con la app cerrada. Un cambio en esas tablas se hace en los dos lados.
+- `Reminders.kt` y `Digest.kt` leen y actualizan `reminders` y `todos`, y leen `bills`, `bill_payments`, `expenses`, `expense_items` y `settings`, para avisar con la app cerrada. Un cambio en esas tablas se hace en los dos lados.
 - Todo cambio de esquema sube `databaseVersion` y agrega su paso en `_onUpgrade`, sin perder datos.
 
 ### Ejemplo
