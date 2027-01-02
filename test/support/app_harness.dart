@@ -105,6 +105,16 @@ class AppHarness {
     await tester.pumpAndSettle();
   }
 
+  /// The last jump shows on the next frame, so a tap needs it settled.
+  Future<void> scrollTo(Finder finder, {bool up = false}) async {
+    await tester.scrollUntilVisible(
+      finder,
+      up ? -200 : 200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+  }
+
   Future<void> tapText(String text) async {
     await tester.tap(find.text(text).last);
     await tester.pumpAndSettle();

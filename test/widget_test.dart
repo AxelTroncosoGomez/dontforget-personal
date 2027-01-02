@@ -210,11 +210,7 @@ void main() {
     expect(find.byType(MonthChart), findsOneWidget);
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(
-      find.text('Internet Hogar'),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
+    await app.scrollTo(find.text('Internet Hogar'));
     await app.tapText('Internet Hogar');
     await tester.tap(find.byTooltip('Editar pago'));
     await tester.pumpAndSettle();
@@ -263,11 +259,7 @@ void main() {
     await app.tapText('Online');
     await app.enter('Nombre', 'Libro');
     await app.enter('Costo', '9990');
-    await tester.scrollUntilVisible(
-      find.text('Adjuntar boleta'),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
+    await app.scrollTo(find.text('Adjuntar boleta'));
     await app.tapText('Adjuntar boleta');
     await app.tapText('Ingresar');
 
@@ -319,11 +311,7 @@ void main() {
     await app.start();
     await app.open('Pagos del mes');
     Future<void> addBill(String name) async {
-      await tester.scrollUntilVisible(
-        find.text('Agregar pago'),
-        200,
-        scrollable: find.byType(Scrollable).first,
-      );
+      await app.scrollTo(find.text('Agregar pago'));
       await app.tapText('Agregar pago');
       await app.enter('Nombre', name);
       await app.tapText('Guardar');
@@ -579,11 +567,7 @@ void main() {
       ),
     );
     await app.open('Pagos del mes');
-    await tester.scrollUntilVisible(
-      find.text('Confirmar'),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
+    await app.scrollTo(find.text('Confirmar'));
     expect(find.text('Suscripciones'), findsOneWidget);
     expect(find.text(r'¿Se cobro $5 900?'), findsOneWidget);
     await app.tapText('Confirmar');
@@ -594,11 +578,7 @@ void main() {
     expect(saved.amount, 5900);
     expect(saved.paidOn, saved.dueDate);
 
-    await tester.scrollUntilVisible(
-      find.text('Ver estadisticas'),
-      -200,
-      scrollable: find.byType(Scrollable).first,
-    );
+    await app.scrollTo(find.text('Ver estadisticas'), up: true);
     await app.tapText('Ver estadisticas');
     expect(find.byType(MonthChart), findsOneWidget);
     expect(find.text('${month.label}, mes en curso'), findsOneWidget);
