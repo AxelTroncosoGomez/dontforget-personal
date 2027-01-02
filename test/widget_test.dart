@@ -541,6 +541,7 @@ void main() {
     expect(app.openedPayments, [
       'Arriendo https://backoffice.assetplan.cl/login',
     ]);
+    expect(find.text('Comprobante.pdf'), findsOneWidget);
     await tester.tap(find.byTooltip('Editar pago'));
     await tester.pumpAndSettle();
     await app.enter('Enlace de pago (opcional)', 'http://inseguro.cl');

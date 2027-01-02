@@ -2,6 +2,7 @@ package fyi.dont4get
 
 import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -11,10 +12,16 @@ import android.graphics.ImageDecoder
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.util.Log
+import android.webkit.CookieManager
 import androidx.core.content.FileProvider
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.OutputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.UUID
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -24,6 +31,8 @@ object ReceiptFiles {
     private const val MAX_IMAGE_SIDE = 1600
     private const val IMAGE_QUALITY = 80
     private const val PAGE_QUALITY = 90
+    private const val MAX_REDIRECTS = 5
+    private const val TIMEOUT_MS = 20_000
 
     private val extensions = mapOf(
         "application/pdf" to "pdf",
@@ -39,23 +48,98 @@ object ReceiptFiles {
     fun import(context: Context, uri: Uri): Map<String, String> {
         val extension = extensions[context.contentResolver.getType(uri)]
             ?: throw IllegalArgumentException("unsupported type")
-        var file = File(directory(context), "${UUID.randomUUID()}.$extension")
-        try {
-            context.contentResolver.openInputStream(uri).use { input ->
-                requireNotNull(input)
-                file.outputStream().use { input.copyTo(it) }
-            }
-            if (extension != "pdf") {
-                file = compress(file)
-            }
-        } catch (e: Exception) {
-            file.delete()
-            throw e
+        val file = keep(context, extension) { output ->
+            context.contentResolver.openInputStream(uri).use { requireNotNull(it).copyTo(output) }
         }
         return mapOf(
             "file" to file.name,
             "name" to (displayName(context, uri) ?: "Comprobante.$extension"),
         )
+    }
+
+    /** Keeps a file downloaded from a site, with a copy in the phone's Downloads. */
+    fun save(context: Context, bytes: ByteArray, title: String): Map<String, String> {
+        val extension = extensionOf(bytes) ?: throw IllegalArgumentException("unsupported type")
+        val file = keep(context, extension) { it.write(bytes) }
+        val name = "$title.$extension"
+        runCatching { copyToDownloads(context, bytes, name, extension) }
+            .onFailure { Log.w("D4G", "could not copy to downloads", it) }
+        return mapOf("file" to file.name, "name" to name)
+    }
+
+    fun download(context: Context, url: String, agent: String?, page: String?, title: String) =
+        save(context, fetch(url, agent, page), title)
+
+    /** Sites mislabel their files, so the content decides. */
+    fun extensionOf(bytes: ByteArray): String? {
+        val start = String(bytes, 0, minOf(bytes.size, 1024), Charsets.ISO_8859_1)
+        return when {
+            "%PDF-" in start -> "pdf"
+            start.startsWith("\u00FF\u00D8\u00FF") -> "jpg"
+            start.startsWith("\u0089PNG") -> "png"
+            else -> null
+        }
+    }
+
+    // Redirects are followed by hand so each site only gets its own session.
+    private fun fetch(first: String, agent: String?, page: String?): ByteArray {
+        var url = URL(first)
+        repeat(MAX_REDIRECTS) {
+            require(url.protocol == "https") { "insecure download" }
+            val connection = url.openConnection() as HttpURLConnection
+            try {
+                connection.instanceFollowRedirects = false
+                connection.connectTimeout = TIMEOUT_MS
+                connection.readTimeout = TIMEOUT_MS
+                agent?.let { connection.setRequestProperty("User-Agent", it) }
+                // Other sites must not learn the address of the page.
+                if (page != null && Uri.parse(page).host == url.host) {
+                    connection.setRequestProperty("Referer", page)
+                }
+                CookieManager.getInstance().getCookie("$url")
+                    ?.let { connection.setRequestProperty("Cookie", it) }
+                val code = connection.responseCode
+                if (code in 300..399) {
+                    url = URL(url, connection.getHeaderField("Location"))
+                    return@repeat
+                }
+                check(code == HttpURLConnection.HTTP_OK) { "status $code" }
+                return connection.inputStream.use { it.readBytes() }
+            } finally {
+                connection.disconnect()
+            }
+        }
+        error("too many redirects")
+    }
+
+    private fun copyToDownloads(
+        context: Context,
+        bytes: ByteArray,
+        name: String,
+        extension: String,
+    ) {
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, name)
+            put(MediaStore.Downloads.MIME_TYPE, extensions.entries.first { it.value == extension }.key)
+        }
+        val resolver = context.contentResolver
+        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+        resolver.openOutputStream(requireNotNull(uri)).use { requireNotNull(it).write(bytes) }
+    }
+
+    private fun keep(
+        context: Context,
+        extension: String,
+        write: (OutputStream) -> Unit,
+    ): File {
+        val file = File(directory(context), "${UUID.randomUUID()}.$extension")
+        try {
+            file.outputStream().use(write)
+            return if (extension == "pdf") file else compress(file)
+        } catch (e: Exception) {
+            file.delete()
+            throw e
+        }
     }
 
     /** Replaces the photo with a lighter JPEG, unless that would not save space. */

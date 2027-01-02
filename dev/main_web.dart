@@ -1,6 +1,8 @@
 import 'package:dont4get/app_services.dart';
 import 'package:dont4get/data/services/app_database.dart';
+import 'package:dont4get/data/services/receipt_store.dart';
 import 'package:dont4get/domain/models/bill.dart';
+import 'package:dont4get/domain/models/receipt.dart';
 import 'package:dont4get/main.dart';
 import 'package:dont4get/ui/features/bills/payment_browser.dart';
 import 'package:flutter/widgets.dart';
@@ -25,7 +27,12 @@ class _NewTabBrowser extends PaymentBrowser {
   const _NewTabBrowser();
 
   @override
-  Future<void> open(BuildContext context, BillSetup setup) async {
+  Future<void> open(
+    BuildContext context,
+    BillSetup setup, {
+    required ReceiptStore store,
+    required ValueChanged<Receipt> onReceipt,
+  }) async {
     web.window.open('${setup.payUrl}', '_blank', 'noopener');
   }
 }

@@ -201,7 +201,12 @@ class _BillFormPageState extends State<BillFormPage> {
               OutlinedButton.icon(
                 onPressed: () {
                   FocusManager.instance.primaryFocus?.unfocus();
-                  widget.paymentBrowser!.open(context, setup);
+                  widget.paymentBrowser!.open(
+                    context,
+                    setup,
+                    store: widget.receiptStore,
+                    onReceipt: _receipt.replace,
+                  );
                 },
                 icon: const Icon(Icons.open_in_browser),
                 label: Text('Ir a pagar ${_bill.name}'),

@@ -32,7 +32,7 @@ Future<bool> confirmDelete(
 
 void showMessage(BuildContext context, String text) {
   ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
+    ..removeCurrentSnackBar()
     ..showSnackBar(SnackBar(content: Text(text)));
 }
 

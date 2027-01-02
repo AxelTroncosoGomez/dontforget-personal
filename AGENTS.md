@@ -21,7 +21,7 @@ D4G es una app Android personal (Flutter + Kotlin) de uso diario: finanzas, pago
 - Un pago del mes vence el dia 1 del mes siguiente y esta atrasado desde el dia 2. Cada pago cuenta desde su mes `since`; los anteriores no son atraso.
 - Un pago es una cuenta (la paga el usuario) o una suscripcion (se cobra sola). La suscripcion nunca atrasa ni avisa como pago pendiente: desde su dia de cobro pide confirmar el monto y solo entonces baja el saldo.
 - El repositorio es publico: numeros de cliente y datos del usuario se escriben en la app, nunca en el codigo ni en los tests.
-- El navegador de pagos solo abre https y solo llena el numero de cliente en sitios conocidos. No se guardan claves ni se saltan verificaciones.
+- El navegador de pagos solo abre https y solo llena el numero de cliente en sitios conocidos. No se guardan claves ni se saltan verificaciones. Los archivos que entrega un sitio se copian a Descargas y quedan adjuntos al pago.
 - Quitar un pago lo desactiva: deja de pedirse y sus pagos hechos siguen en el saldo.
 - Los pagos pendientes se avisan el ultimo dia del mes, el dia 1 y el dia 2, a las 10:00 salvo que se cambie en Ajustes.
 - Una tarea de prioridad alta sin cambios en 5 dias genera una pregunta, como mucho una vez por semana.

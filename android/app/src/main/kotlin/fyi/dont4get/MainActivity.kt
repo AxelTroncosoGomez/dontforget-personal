@@ -13,6 +13,7 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import io.flutter.plugins.webviewflutter.WebViewFlutterAndroidExternalApi
 import kotlin.concurrent.thread
 
 class MainActivity : FlutterActivity() {
@@ -36,7 +37,23 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
         MethodChannel(messenger, CALLS_CHANNEL).setMethodCallHandler(::onCallsMethod)
-        MethodChannel(messenger, RECEIPTS_CHANNEL).setMethodCallHandler(::onReceiptsMethod)
+        val receipts = MethodChannel(messenger, RECEIPTS_CHANNEL)
+        receipts.setMethodCallHandler { call, result ->
+            if (call.method == "watchDownloads") {
+                val id = (call.arguments as Number).toLong()
+                // Replaces the default listener, which would load the file as a page.
+                val web = WebViewFlutterAndroidExternalApi.getWebView(flutterEngine, id)
+                web?.setDownloadListener { url, agent, _, _, _ ->
+                    receipts.invokeMethod(
+                        "download",
+                        mapOf("url" to url, "agent" to agent, "page" to web.url),
+                    )
+                }
+                result.success(null)
+            } else {
+                onReceiptsMethod(call, result)
+            }
+        }
         MethodChannel(messenger, APPS_CHANNEL).setMethodCallHandler { call, result ->
             if (call.method == "openBank") {
                 result.success(BankApp.open(this))
@@ -160,6 +177,20 @@ class MainActivity : FlutterActivity() {
                     Log.e(TAG, "could not open the file picker", e)
                     pendingReceipt = null
                     result.error("picker_unavailable", null, null)
+                }
+            }
+            "save" -> {
+                val bytes = call.argument<ByteArray>("bytes")!!
+                val title = call.argument<String>("title")!!
+                inBackground(result) { ReceiptFiles.save(applicationContext, bytes, title) }
+            }
+            "download" -> {
+                val url = call.argument<String>("url")!!
+                val agent = call.argument<String>("agent")
+                val page = call.argument<String>("page")
+                val title = call.argument<String>("title")!!
+                inBackground(result) {
+                    ReceiptFiles.download(applicationContext, url, agent, page, title)
                 }
             }
             "describe" -> {

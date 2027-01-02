@@ -2,7 +2,9 @@ import 'dart:io';
 
 import 'package:dont4get/app_services.dart';
 import 'package:dont4get/data/services/app_database.dart';
+import 'package:dont4get/data/services/receipt_store.dart';
 import 'package:dont4get/domain/models/bill.dart';
+import 'package:dont4get/domain/models/receipt.dart';
 import 'package:dont4get/main.dart';
 import 'package:dont4get/ui/features/bills/payment_browser.dart';
 import 'package:flutter/material.dart';
@@ -220,6 +222,13 @@ class _FakeBrowser extends PaymentBrowser {
   final List<String> opened;
 
   @override
-  Future<void> open(BuildContext context, BillSetup setup) async =>
-      opened.add('${setup.name} ${setup.payUrl}');
+  Future<void> open(
+    BuildContext context,
+    BillSetup setup, {
+    required ReceiptStore store,
+    required ValueChanged<Receipt> onReceipt,
+  }) async {
+    opened.add('${setup.name} ${setup.payUrl}');
+    onReceipt(const Receipt(file: 'site.pdf', name: 'Comprobante.pdf'));
+  }
 }

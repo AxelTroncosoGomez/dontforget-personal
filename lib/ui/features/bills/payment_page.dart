@@ -3,15 +3,29 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
+import 'package:webview_flutter_android/webview_flutter_android.dart';
 
+import '../../../data/services/receipt_store.dart';
 import '../../../domain/models/bill.dart';
+import '../../../domain/models/month.dart';
+import '../../../domain/models/receipt.dart';
 import '../../core/widgets/dialogs.dart';
 import '../../core/widgets/notice.dart';
+import 'page_files.dart';
 
 class PaymentPage extends StatefulWidget {
-  const PaymentPage({super.key, required this.setup});
+  const PaymentPage({
+    super.key,
+    required this.setup,
+    required this.store,
+    required this.onReceipt,
+  });
 
   final BillSetup setup;
+  final ReceiptStore store;
+
+  /// Receives each file downloaded from the site.
+  final ValueChanged<Receipt> onReceipt;
 
   @override
   State<PaymentPage> createState() => _PaymentPageState();
@@ -23,13 +37,25 @@ class _PaymentPageState extends State<PaymentPage> {
   late String _host = _url.host;
   int _progress = 0;
   bool _failed = false;
+  bool _reading = false;
+  bool _saving = false;
 
   @override
   void initState() {
     super.initState();
     _web = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setNavigationDelegate(
+      ..addJavaScriptChannel(
+        PageFiles.channel,
+        onMessageReceived: (message) => _receive(message.message),
+      );
+    _start();
+  }
+
+  Future<void> _start() async {
+    widget.store.listenDownloads(_download);
+    try {
+      await _web.setNavigationDelegate(
         NavigationDelegate(
           onNavigationRequest: _decide,
           onProgress: (progress) => _update(() => _progress = progress),
@@ -39,7 +65,11 @@ class _PaymentPageState extends State<PaymentPage> {
               _host = host;
             }
           }),
-          onPageFinished: _fillClientNumber,
+          onPageStarted: (_) => _run(PageFiles.remember),
+          onPageFinished: (url) {
+            _run(PageFiles.remember);
+            _fillClientNumber(url);
+          },
           onWebResourceError: (error) {
             if (error.isForMainFrame ?? false) {
               debugPrint('payment page: ${error.description}');
@@ -47,8 +77,93 @@ class _PaymentPageState extends State<PaymentPage> {
             }
           },
         ),
-      )
-      ..loadRequest(_url);
+      );
+      if (_web.platform case final AndroidWebViewController web) {
+        await widget.store.watchDownloads(web.webViewIdentifier);
+      }
+    } catch (error) {
+      debugPrint('could not prepare the payment page: $error');
+    }
+    if (mounted) {
+      await _web.loadRequest(_url);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.store.stopListeningDownloads();
+    super.dispose();
+  }
+
+  Future<void> _run(String script) async {
+    try {
+      await _web.runJavaScript(script);
+    } catch (error) {
+      debugPrint('payment page script: $error');
+    }
+  }
+
+  String get _title =>
+      'Comprobante ${widget.setup.name} ${dayKey(DateTime.now())}';
+
+  void _download(SiteDownload source) {
+    final url = source.url;
+    // A download never finishes loading as a page.
+    _update(() => _progress = 100);
+    switch (Uri.tryParse(url)?.scheme) {
+      case 'blob':
+        // Arrives later through the page's channel.
+        _reading = true;
+        _run(PageFiles.read(url));
+      case 'data':
+        _keep(
+          () => widget.store.saveBytes(
+            UriData.parse(url).contentAsBytes(),
+            _title,
+          ),
+        );
+      case 'https':
+        _keep(() => widget.store.download(source, _title));
+      default:
+        _notify('Ese enlace no se puede abrir aqui.');
+    }
+  }
+
+  // The page can write here at any time; only a requested file counts.
+  void _receive(String base64) {
+    if (!_reading) {
+      return;
+    }
+    _reading = false;
+    _keep(() => widget.store.saveBytes(base64Decode(base64), _title));
+  }
+
+  Future<void> _keep(Future<Receipt> Function() save) async {
+    if (_saving) {
+      return;
+    }
+    _saving = true;
+    _notify('Descargando el comprobante...');
+    try {
+      final receipt = await save();
+      if (!mounted) {
+        await widget.store.delete(receipt);
+        return;
+      }
+      widget.onReceipt(receipt);
+      _notify('Comprobante en Descargas y adjunto. Vuelve y guarda el pago.');
+    } catch (error) {
+      debugPrint('could not keep the download: $error');
+      _notify('No se pudo descargar. Toma una captura y adjuntala al pago.');
+    } finally {
+      _saving = false;
+    }
+  }
+
+  void _notify(String text) {
+    if (mounted) {
+      showMessage(context, text);
+    }
   }
 
   void _update(VoidCallback change) {
@@ -91,9 +206,7 @@ class _PaymentPageState extends State<PaymentPage> {
     if (scheme == 'https' || !request.isMainFrame) {
       return NavigationDecision.navigate;
     }
-    if (mounted) {
-      showMessage(context, 'Ese enlace no se puede abrir aqui.');
-    }
+    _download((url: request.url, agent: null, page: null));
     return NavigationDecision.prevent;
   }
 
